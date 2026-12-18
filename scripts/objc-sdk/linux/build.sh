@@ -27,11 +27,12 @@ for repo in swift llvm-project; do
 done
 python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
 
-# Keep --release, --no-assertions and the skip and stdlib flags equal to COMMON_ARGS in swift-objc-wasm's
-# toolchain/common.sh: the WebAssembly half of the bundle was built by a compiler with those flags, and a compiler
-# with assertions on stops on app code that the Mac bundle builds. Do not copy the rest: this build has no AArch64
-# target and no macOS SDK, builds with the stock toolchain (hosttools, no early driver), and turns off libedit,
-# libxml2 and zstd so that no tool loads a library that SYSTEM_LIBRARIES in common.sh does not allow.
+# Keep --release, --no-assertions, the stdlib flags and the skips that name no Apple platform equal to COMMON_ARGS
+# in swift-objc-wasm's toolchain/common.sh: the WebAssembly half of the bundle was built by a compiler with those
+# flags, and a compiler with assertions on stops on app code that the Mac bundle builds. Do not copy the rest: this
+# build has no AArch64 target, no Apple platform to skip and no macOS SDK, builds with the stock toolchain
+# (hosttools, no early driver), and turns off libedit, libxml2 and zstd so that no tool loads a library that
+# SYSTEM_LIBRARIES in common.sh does not allow.
 nice -n 19 ./swift/utils/build-script \
   --release --no-assertions --build-subdir objc-wasm --reconfigure \
   --bootstrapping=hosttools --skip-early-swift-driver \
