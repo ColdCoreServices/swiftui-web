@@ -44,6 +44,8 @@ jobs:
         with: { persist-credentials: false }
       - name: Tools and the Swift 6.3.3 toolchain that builds the compilers
         run: scripts/objc-sdk/linux/deps.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Compiler cache of an earlier run
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -51,9 +53,10 @@ jobs:
           key: objc-sdk-linux-${{ inputs.objc_commit }}-${{ github.run_id }}
           restore-keys: objc-sdk-linux-${{ inputs.objc_commit }}-
       - name: The patched swift-frontend, clang and lld
-        # Do not raise this to the job's limit: the cache step below needs the minutes that are left, and without
-        # its cache a run that was cut off starts the next one from nothing.
-        timeout-minutes: 320
+        # Do not raise this: the 70 minutes it leaves under the job's 350 pay for the steps before it, the cache
+        # save, assemble.sh, check.sh's twelve test packages and the upload. A build cut off here still saves its
+        # cache, and the next run starts from it.
+        timeout-minutes: 280
         run: scripts/objc-sdk/linux/build.sh
       - name: Compiler cache for the next run
         if: always()

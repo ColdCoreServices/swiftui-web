@@ -28,9 +28,11 @@ USR="$BUNDLE/$SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr"
 UPSTREAM_ASSET="https://github.com/iamcgn/swift-objc-wasm/releases/download/$OBJC_TAG/$SDK_ID.artifactbundle.tar.gz"
 RELEASE_TAG="objc-sdk-linux-${OBJC_TAG#v}-$REVISION"
 
-# Do not add a library here to make check.sh pass: simflow's runners have these and no others, so a compiler
-# that loads one more starts in this container and fails there with "cannot open shared object file".
-SYSTEM_LIBRARIES='^(linux-vdso|ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s|libuuid|libz)\.so(\.[0-9]+)*$'
+# Do not add a library here to make check.sh pass unless bookworm's base system or the swift.org $SWIFT_VERSION
+# debian12 toolchain itself loads it: simflow's runners have those and run that toolchain, and a compiler that
+# loads any other library starts in this container and fails there with "cannot open shared object file".
+# The stock swift-driver, which the bundle ships, loads libncurses, libtinfo and libsqlite3.
+SYSTEM_LIBRARIES='^(linux-vdso|ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s|libuuid|libz|libncurses|libtinfo|libsqlite3)\.so(\.[0-9]+)*$'
 
 export SWIFTLY_HOME_DIR="$WORK/swiftly"
 export SWIFTLY_BIN_DIR="$WORK/swiftly/bin"
@@ -51,4 +53,22 @@ use_stock_toolchain() {
 
 is_loadable_elf() {
   [ -f "$1" ] && [ ! -L "$1" ] && file -b "$1" | grep -Eq '^ELF .*(executable|shared object)'
+}
+
+outside_libraries() {
+  local file="$1" root="$2" name arrow path rest
+  if file -b "$file" | grep -q 'statically linked'; then
+    return 0
+  fi
+  while read -r name arrow path rest; do
+    if [ "$arrow" != "=>" ]; then
+      name="$(basename "$name")"
+      path=""
+    fi
+    if [ "$path" = "not" ]; then
+      echo "needs $name, and nothing provides it"
+    elif [[ "$path" != "$root"/* ]] && [[ ! "$name" =~ $SYSTEM_LIBRARIES ]]; then
+      echo "loads $name from ${path:-the system}, which SYSTEM_LIBRARIES in common.sh does not allow"
+    fi
+  done < <(ldd "$file")
 }

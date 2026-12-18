@@ -18,14 +18,20 @@ export GIT_AUTHOR_NAME=objc-sdk-linux GIT_AUTHOR_EMAIL=objc-sdk-linux@users.nore
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 for repo in swift llvm-project; do
   if [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse "$SWIFT_TAG^{commit}")" ]; then
-    git -C "$repo" am --3way "$OBJC/patches/$repo"/*.patch
+    # Do not use `git am` here: swift/0001-0003 and llvm-project/0001 are plain `git diff` files with no mail
+    # header, and `git am` stops on them with "Patch format detection failed."
+    git -C "$repo" apply --3way "$OBJC/patches/$repo"/*.patch
+    git -C "$repo" add -A
+    git -C "$repo" commit --quiet -m "swift-objc-wasm $OBJC_TAG patch series"
   fi
 done
 python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
 
-# Keep these flags equal to COMMON_ARGS in swift-objc-wasm's toolchain/common.sh, except for what names macOS:
-# the WebAssembly half of the bundle was built by a compiler with those flags, and a compiler with assertions
-# on stops on app code that the Mac bundle builds.
+# Keep --release, --no-assertions and the skip and stdlib flags equal to COMMON_ARGS in swift-objc-wasm's
+# toolchain/common.sh: the WebAssembly half of the bundle was built by a compiler with those flags, and a compiler
+# with assertions on stops on app code that the Mac bundle builds. Do not copy the rest: this build has no AArch64
+# target and no macOS SDK, builds with the stock toolchain (hosttools, no early driver), and turns off libedit,
+# libxml2 and zstd so that no tool loads a library that SYSTEM_LIBRARIES in common.sh does not allow.
 nice -n 19 ./swift/utils/build-script \
   --release --no-assertions --build-subdir objc-wasm --reconfigure \
   --bootstrapping=hosttools --skip-early-swift-driver \
@@ -34,7 +40,7 @@ nice -n 19 ./swift/utils/build-script \
   --build-swift-static-stdlib=0 --build-swift-static-sdk-overlay=0 --build-swift-libexec=0 \
   --llvm-targets-to-build="X86;WebAssembly" \
   --cmake-c-launcher="$(command -v ccache)" --cmake-cxx-launcher="$(command -v ccache)" \
-  --extra-cmake-options="-DLLVM_PARALLEL_LINK_JOBS=1 -DSWIFT_PARALLEL_LINK_JOBS=1 -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_TERMINFO=OFF" \
+  --extra-cmake-options="-DLLVM_PARALLEL_LINK_JOBS=1 -DSWIFT_PARALLEL_LINK_JOBS=1 -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_ZSTD=OFF" \
   --jobs "$(nproc)"
 
 ccache --show-stats

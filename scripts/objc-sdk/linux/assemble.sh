@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 use_stock_toolchain
 
 mkdir -p "$OUT"
-curl -fsSL --retry 3 -o "$OUT/upstream.tar.gz" "$UPSTREAM_ASSET"
+[ -f "$OUT/upstream.tar.gz" ] || curl -fsSL --retry 3 -o "$OUT/upstream.tar.gz" "$UPSTREAM_ASSET"
 echo "$OBJC_SHA256  $OUT/upstream.tar.gz" | sha256sum -c -
 rm -rf "$BUNDLE"
 tar -xzf "$OUT/upstream.tar.gz" -C "$OUT"
@@ -39,7 +39,8 @@ while [ "${#queue[@]}" -gt 0 ]; do
   file="${queue[0]}"
   queue=("${queue[@]:1}")
   for needed in $(patchelf --print-needed "$file"); do
-    if [[ "$needed" =~ $SYSTEM_LIBRARIES ]] || [ -e "$USR/lib/swift/host/$needed" ] || [ -e "$USR/lib/swift/linux/$needed" ]; then
+    if [[ "$needed" =~ $SYSTEM_LIBRARIES ]] || [ -e "$USR/lib/swift/host/$needed" ] ||
+      [ -e "$USR/lib/swift/host/compiler/$needed" ] || [ -e "$USR/lib/swift/linux/$needed" ]; then
       continue
     fi
     source=""
@@ -60,7 +61,7 @@ while IFS= read -r -d '' file; do
     dir="$(dirname "$file")"
     linux="$(realpath --relative-to="$dir" "$USR/lib/swift/linux")"
     host="$(realpath --relative-to="$dir" "$USR/lib/swift/host")"
-    patchelf --set-rpath "\$ORIGIN:\$ORIGIN/$linux:\$ORIGIN/$host" "$file"
+    patchelf --set-rpath "\$ORIGIN:\$ORIGIN/$linux:\$ORIGIN/$host:\$ORIGIN/$host/compiler" "$file"
   fi
 done < <(find "$USR/bin" "$USR/lib/swift/host" "$USR/lib/swift/linux" -type f -print0)
 

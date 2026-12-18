@@ -23,24 +23,14 @@ while IFS= read -r -d '' file; do
   fi
   runpath="$(patchelf --print-rpath "$file")"
   for entry in ${runpath//:/ }; do
+    # shellcheck disable=SC2016
     if [[ "$entry" != '$ORIGIN'* ]]; then
       complain "$file searches $entry, a directory of the build machine"
     fi
   done
-  if file -b "$file" | grep -q 'statically linked'; then
-    continue
-  fi
-  while read -r name arrow path _; do
-    if [ "$arrow" != "=>" ]; then
-      name="$(basename "$name")"
-      path=""
-    fi
-    if [ "$path" = "not" ]; then
-      complain "$file needs $name, and nothing provides it"
-    elif [[ "$path" != "$BUNDLE"/* ]] && [[ ! "$name" =~ $SYSTEM_LIBRARIES ]]; then
-      complain "$file loads $name from ${path:-the system}, which simflow's runners do not have"
-    fi
-  done < <(ldd "$file")
+  while IFS= read -r problem; do
+    complain "$file $problem"
+  done < <(outside_libraries "$file" "$BUNDLE")
 done < <(find "$USR/bin" "$USR/lib/swift/host" "$USR/lib/swift/linux" -type f -print0)
 [ "$bad" = 0 ] || fail "the bundle does not stand alone; see the lines above"
 echo "PASS every tool of the bundle loads only the bundle and the libraries of simflow's runners"
