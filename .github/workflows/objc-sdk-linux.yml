@@ -1,0 +1,71 @@
+name: objc-sdk-linux
+on:
+  workflow_dispatch:
+    inputs:
+      objc_tag:
+        description: "The swift-objc-wasm release to rebuild for Linux"
+        type: string
+        default: v0.1.8
+      objc_commit:
+        description: "The commit that tag must name"
+        type: string
+        default: fbdf8891a1fe3666dd8ba76b209da258d72d2ad2
+      objc_sha256:
+        description: "The sha256 of that release's bundle"
+        type: string
+        default: 3153d13547fdf675871a548447fa15512b10df3fe0bed568c9cd1d89991d8aa2
+      revision:
+        description: "The last part of the release name; raise it to publish a new build of the same tag"
+        type: string
+        default: "1"
+permissions:
+  contents: write
+concurrency:
+  group: objc-sdk-linux
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    container:
+      # Do not move to a newer Debian or to Ubuntu: simflow's runners are Debian bookworm, and tools linked against a
+      # newer glibc fail to start there with "version GLIBC_x not found".
+      image: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+      volumes:
+        - /mnt/objc-sdk:/work
+    env:
+      WORK: /work
+      OBJC_TAG: ${{ inputs.objc_tag }}
+      OBJC_COMMIT: ${{ inputs.objc_commit }}
+      OBJC_SHA256: ${{ inputs.objc_sha256 }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Tools and the Swift 6.3.3 toolchain that builds the compilers
+        run: scripts/objc-sdk/linux/deps.sh
+      - name: Compiler cache of an earlier run
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /work/ccache
+          key: objc-sdk-linux-${{ inputs.objc_commit }}-${{ github.run_id }}
+          restore-keys: objc-sdk-linux-${{ inputs.objc_commit }}-
+      - name: The patched swift-frontend, clang and lld
+        # Do not raise this to the job's limit: the cache step below needs the minutes that are left, and without
+        # its cache a run that was cut off starts the next one from nothing.
+        timeout-minutes: 320
+        run: scripts/objc-sdk/linux/build.sh
+      - name: Compiler cache for the next run
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /work/ccache
+          key: objc-sdk-linux-${{ inputs.objc_commit }}-${{ github.run_id }}
+      - name: The bundle, with the Linux tools in place of the Mac ones
+        run: scripts/objc-sdk/linux/assemble.sh
+      - name: The bundle stands alone, installs, and runs swift-objc-wasm's test programs
+        run: scripts/objc-sdk/linux/check.sh
+      - name: The release
+        run: scripts/objc-sdk/linux/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
