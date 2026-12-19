@@ -103,6 +103,7 @@ public final class CanvasSceneHost {
         // the computed size of a probe span is the body style's point size at the current
         // category (17 at Large). Browsers without the keyword leave the style empty.
         scene.hostDynamicTypeSize = Self.dynamicTypeSize(in: document)
+        scene.hostSafeArea = Self.safeArea(of: container)
         let containerStyle = container.style.object!
         if (containerStyle.position.string ?? "").isEmpty {
             containerStyle.position = .string("relative")
@@ -400,7 +401,38 @@ public final class CanvasSceneHost {
         if let list = manifest.localizations.object {
             for index in 0..<Int(list.length.number ?? 0) { if let tag = list[index].string { localizations.append(tag) } }
         }
-        return AssetCatalog(images: images, colors: colors, fonts: fonts, localizations: localizations, sourceLanguage: manifest.sourceLanguage.string, data: data)
+        var infoPlist: [String: String] = [:]
+        if let values = manifest.infoPlist.object {
+            for key in keys(of: values) { if let value = values[dynamicMember: key].string { infoPlist[key] = value } }
+        }
+        return AssetCatalog(images: images, colors: colors, fonts: fonts, localizations: localizations, sourceLanguage: manifest.sourceLanguage.string, data: data,
+                            storyboards: interfaceDocuments(manifest.storyboards), nibs: interfaceDocuments(manifest.nibs), infoPlist: infoPlist)
+    }
+
+    private static func keys(of object: JSObject) -> [String] {
+        guard let names = JSObject.global.Object.function!.keys!(object).object else { return [] }
+        return (0..<Int(names.length.number ?? 0)).compactMap { names[$0].string }
+    }
+
+    /// The manifest's storyboards or nibs: each a tree of `{tag, attrs, children}`.
+    private static func interfaceDocuments(_ value: JSValue) -> [String: InterfaceNode] {
+        guard let documents = value.object else { return [:] }
+        var result: [String: InterfaceNode] = [:]
+        for name in keys(of: documents) { result[name] = interfaceNode(documents[dynamicMember: name]) }
+        return result
+    }
+
+    private static func interfaceNode(_ value: JSValue) -> InterfaceNode? {
+        guard let node = value.object, let tag = node.tag.string else { return nil }
+        var attributes: [String: String] = [:]
+        if let attrs = node.attrs.object {
+            for key in keys(of: attrs) { if let text = attrs[dynamicMember: key].string { attributes[key] = text } }
+        }
+        var children: [InterfaceNode] = []
+        if let list = node.children.object {
+            for index in 0..<Int(list.length.number ?? 0) { if let child = interfaceNode(list[index]) { children.append(child) } }
+        }
+        return InterfaceNode(tag: tag, attributes: attributes, children: children)
     }
 
     /// Loads the catalog's font files as `FontFace`s under their PostScript and family names,
@@ -585,6 +617,30 @@ public final class CanvasSceneHost {
             let observer = resizeObserver.new(closure)
             _ = observer.observe!(container)
         }
+        if let mutationObserver = window.MutationObserver.function {
+            let closure = JSClosure { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.scene.hostSafeArea = Self.safeArea(of: self.container)
+                    self.scheduleFrame()
+                }
+                return .undefined
+            }
+            closures.append(closure)
+            let options = JSObject.global.Object.function!.new()
+            options.attributes = .boolean(true)
+            options.attributeFilter = ["data-safe-area"].jsValue
+            _ = mutationObserver.new(closure).observe!(container, options)
+        }
+    }
+
+    /// The safe area `data-safe-area="top,left,bottom,right"` names in points on the host
+    /// element; zero without the attribute or with a value of another shape.
+    static func safeArea(of element: JSObject) -> EdgeInsets {
+        let text = element.getAttribute!("data-safe-area").string ?? ""
+        let values = text.split(separator: ",").compactMap { Double($0.filter { $0 != " " }) }
+        guard values.count == 4 else { return EdgeInsets() }
+        return EdgeInsets(top: CGFloat(values[0]), leading: CGFloat(values[1]), bottom: CGFloat(values[2]), trailing: CGFloat(values[3]))
     }
 
     private func point(of event: JSObject) -> CGPoint {

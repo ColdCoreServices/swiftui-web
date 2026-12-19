@@ -1697,7 +1697,7 @@
         {
           "api": "init?(coder:) on UIView and UIViewController / NSCoder / NSCoding / NSSecureCoding",
           "status": "partial",
-          "notes": "Every UIKit view and controller class has the required init?(coder:), so an app subclass written for iOS compiles as it is, its super.init(coder:) included: UIView's gives a zero-size view and UIViewController's a controller with no nib, while UIKit's own subclasses return nil (they are built from an archive only, and the web has no storyboards or nibs). NSCoder holds nothing: every decode finds no value and encoding is dropped. NSKeyedArchiver and NSKeyedUnarchiver (pf-nscoder, 2026-11-21) archive NSCoding object graphs in Apple's keyed format (binary or XML; $objects, $top and UID references), with strings, numbers, data, dates, URLs, UUIDs, arrays, dictionaries and sets written as Foundation's classes write them, classes named as NSStringFromClass names them and found again through Swift's type metadata; UIColor archives under iOS's UIRed, UIGreen, UIBlue and UIAlpha keys. Not done: conditional objects (archived as ordinary ones), cycles, archiver delegates, Codable values in an archive",
+          "notes": "Every UIKit view and controller class has the required init?(coder:), so an app subclass written for iOS compiles as it is, its super.init(coder:) included: UIView's gives a zero-size view and UIViewController's a controller with no nib, while UIKit's own subclasses return nil (they are built from an archive only, and the web has no compiled storyboards or nibs; a storyboard scene in the asset manifest builds them from its XML instead). NSCoder holds nothing: every decode finds no value and encoding is dropped. NSKeyedArchiver and NSKeyedUnarchiver (pf-nscoder, 2026-11-21) archive NSCoding object graphs in Apple's keyed format (binary or XML; $objects, $top and UID references), with strings, numbers, data, dates, URLs, UUIDs, arrays, dictionaries and sets written as Foundation's classes write them, classes named as NSStringFromClass names them and found again through Swift's type metadata; UIColor archives under iOS's UIRed, UIGreen, UIBlue and UIAlpha keys. Not done: conditional objects (archived as ordinary ones), cycles, archiver delegates, Codable values in an archive",
           "noFixture": "CoderTests: an app subclass built from a coder runs its setup; UIKit's own classes give nil."
         },
         {
@@ -2044,12 +2044,24 @@
         {
           "api": "UIViewController (lifecycle, containment, preferredContentSize, safe areas, layout margins)",
           "status": "partial",
-          "notes": "loadView / viewDidLoad / the appearance callbacks as a window's root or a container's child, addChild / removeFromParent, additionalSafeAreaInsets, systemMinimumLayoutMargins; size transitions (2026-11-22): a window resize sends viewWillTransition(to:with:) to the root controller on screen, which passes it to its children and presented controller, and the coordinator runs the alongside blocks and completions once the new size is laid out (not animated); the status bar preferences (preferredStatusBarStyle, prefersStatusBarHidden, childForStatusBarStyle) are answered and read by nothing, as a page has no status bar; UIWindowScene.statusBarManager gives the strip above the safe area; extendedLayoutIncludesOpaqueBars and automaticallyAdjustsScrollViewInsets are kept; open: the appearance callbacks' animated flag semantics, viewSafeAreaInsetsDidChange outside hosted trees; `init(nibName:bundle:)` takes a `Bundle?`, as UIKit declares it, so a subclass's `override init(nibName:bundle:)` matches (2026-11-24); segues (2026-11-27): UIStoryboardSegue made in code with its identifier, source, destination and perform handler, prepare(for:sender:) and shouldPerformSegue(withIdentifier:sender:) for a subclass to override, and performSegue(withIdentifier:sender:) stopping the app as UIKit does for a segue the controller doesn't have (no controller comes from a storyboard)",
+          "notes": "loadView / viewDidLoad / the appearance callbacks as a window's root or a container's child, addChild / removeFromParent, additionalSafeAreaInsets, systemMinimumLayoutMargins; size transitions (2026-11-22): a window resize sends viewWillTransition(to:with:) to the root controller on screen, which passes it to its children and presented controller, and the coordinator runs the alongside blocks and completions once the new size is laid out (not animated); the status bar preferences (preferredStatusBarStyle, prefersStatusBarHidden, childForStatusBarStyle) are answered and read by nothing, as a page has no status bar; UIWindowScene.statusBarManager gives the strip above the safe area; extendedLayoutIncludesOpaqueBars and automaticallyAdjustsScrollViewInsets are kept; open: the appearance callbacks' animated flag semantics, viewSafeAreaInsetsDidChange outside hosted trees; `init(nibName:bundle:)` takes a `Bundle?`, as UIKit declares it, so a subclass's `override init(nibName:bundle:)` matches (2026-11-24); segues (2026-11-27): UIStoryboardSegue made in code with its identifier, source, destination and perform handler, prepare(for:sender:) and shouldPerformSegue(withIdentifier:sender:) for a subclass to override, and performSegue(withIdentifier:sender:) stopping the app as UIKit does for a segue the controller doesn't have (storyboard segues are not built)",
           "fixtures": [
             "uikit/nav/basic",
             "uikit/nav/push",
             "ios/representable/controller"
           ]
+        },
+        {
+          "api": "UIStoryboard / UIMainStoryboardFile",
+          "status": "partial",
+          "notes": "scripts/assets.py keeps every .storyboard and .xib under the app as its XML tree in the asset manifest, and the string values of Info.plist (2026-12-19). UIStoryboard(name:bundle:) builds the manifest's scenes: instantiateInitialViewController and instantiateViewController(withIdentifier:), with or without a creator block; a custom controller or view class found by its module and name and made with init(coder:); views and buttons with their frames, colours (white, RGB, system colours), autoresizing masks and button states; the constraints between them; button actions as addTarget(_:action:for:) with the Objective-C runtime. Any other view element becomes an empty view of its frame, reported once per build. The launch reads UIMainStoryboardFile and hands the delegate a window with the initial controller before its launch callbacks, as UIKit does. Not done: outlets, segues, nibs (kept in the manifest, not built), table and collection views, navigation and tab bar controllers from a storyboard, scene manifests (UISceneStoryboardFile)",
+          "noFixture": "StoryboardTests: the manifest's initial scene, its button's action and centred layout, the launch from Info.plist, and the empty view for an element not built yet."
+        },
+        {
+          "api": "UIScreen.safeAreaInsets from the host (`data-safe-area`)",
+          "status": "partial",
+          "notes": "A page that draws a device frame around the app (simflow's iPhone) names the strips the frame covers on the host element as `data-safe-area=\"top,left,bottom,right\"` in points (2026-12-19); the canvas host reads it at launch and whenever it changes, and the UIKit scene's hostSafeArea sets the screen's safeAreaInsets, which every window's views then read, laying out again. Without the attribute the safe area stays zero, as before. Not done: SwiftUI scenes ignore it",
+          "noFixture": "HostSafeAreaTests: the screen's and a root view's safe area insets follow the host's."
         }
       ]
     },
@@ -2143,6 +2155,12 @@
             "uikit/alert/textfield",
             "uikit/alert/textfields"
           ]
+        },
+        {
+          "api": "UIAlertView / UIAlertViewDelegate",
+          "status": "partial",
+          "notes": "The alert of iOS 2 to 8 (2026-12-19), which swift-2048 shows when a game ends: title, message, delegate, the buttons added with addButton(withTitle:) or the initializers, cancelButtonIndex, buttonTitle(at:), isVisible; show() presents a UIAlertController with the same title, message and buttons (the cancel button in the cancel style) from the key window's topmost presented controller, and a tap on a button calls the delegate's alertView(_:clickedButtonAt:) once the card is dismissed; dismiss(withClickedButtonIndex:animated:) dismisses without telling the delegate. Not done: alertViewStyle and its text fields, the other delegate methods",
+          "noFixture": "AlertViewTests: show() presents the card with its title, message and buttons; a tap tells the delegate the button's index and dismisses."
         },
         {
           "api": "UIViewController.present / dismiss (page and form sheets, full screen, custom containers) / transitioningDelegate / UISheetPresentationController / UIPopoverPresentationController",

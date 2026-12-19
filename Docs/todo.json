@@ -1134,13 +1134,15 @@
       "framework": "UIKit",
       "area": "App",
       "title": "Storyboards and nibs",
-      "detail": "Interface Builder archives are undocumented binary formats; apps port their scenes to code. Non-goal.",
+      "detail": "The compiled archives are undocumented binary formats, so the build reads the source XML instead: scripts/assets.py keeps each .storyboard and .xib in the asset manifest and UIStoryboard builds a scene's controller, views, buttons, constraints and actions from it (App/StoryboardBuilder.swift). Outlets, segues and nib loading are still open.",
       "kind": "missing",
       "priority": "later",
-      "status": "wontfix",
+      "status": "done",
       "refs": [
-        "Docs/decisions/0014-uikitweb.md"
-      ]
+        "Docs/decisions/0014-uikitweb.md",
+        "Docs/decisions/0011-asset-catalogs.md"
+      ],
+      "done": "2026-12-19"
     },
     {
       "id": "pf-browser-sessions",

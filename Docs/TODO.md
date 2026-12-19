@@ -31,6 +31,7 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 
 ## Landed
 
+- ☑ 2026-12-19 **Storyboards and nibs** `uk-storyboards` · UIKit · App
 - ☑ 2026-10-23 **Speech, audio and notifications for the web** `pf-non-web-frameworks` · Platform · wasm
 - ☑ 2026-10-23 **Open-source apps as a check** `ap-app-ports` · Platform · Examples
 - ☑ 2026-10-23 **Speech over the Web Speech API** `pf-speech` · Platform · Platform
@@ -176,4 +177,3 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 
 - ✕ **Image(nsImage:) and Image(cgImage:)** `sw-nsimage` · SwiftUI: No CGImage or NSImage exists on wasm; `Image(cgImage:)` could work natively only. Non-goal for the browser; the native painter may add it with the AppKit decision (ix-appkit).
 - ✕ **onDrag / onDrop with NSItemProvider** `sw-itemprovider` · SwiftUI: NSItemProvider and NSString do not exist on wasm; `draggable`/`dropDestination` are the portable forms. Non-goal.
-- ✕ **Storyboards and nibs** `uk-storyboards` · UIKit: Interface Builder archives are undocumented binary formats; apps port their scenes to code. Non-goal.

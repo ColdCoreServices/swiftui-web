@@ -34,6 +34,9 @@ public protocol HostedScene: AnyObject {
     /// The user's text size as a content size category short name ("XS" … "AXXXXL"), nil when
     /// the host has none (sw-dynamic-type: iOS Safari exposes it through `-apple-system-body`).
     var hostDynamicTypeSize: String? { get set }
+    /// The host's safe area in points: the strips a device frame around the page covers (a
+    /// status bar, a home indicator), from `#app`'s `data-safe-area`; zero when it has none.
+    var hostSafeArea: EdgeInsets { get set }
     /// The host's pixels per point, for values rounded to the display (`@ScaledMetric`).
     var hostDisplayScale: CGFloat { get set }
     /// Whether the page is visible, and whether its window has focus (the scene phase).
@@ -357,6 +360,11 @@ extension HostedScene {
     /// Scenes without Dynamic Type ignore the setting.
     public var hostDynamicTypeSize: String? {
         get { nil }
+        set {}
+    }
+    /// Scenes without a safe area ignore the setting.
+    public var hostSafeArea: EdgeInsets {
+        get { EdgeInsets() }
         set {}
     }
     public var hostDisplayScale: CGFloat {

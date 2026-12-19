@@ -213,6 +213,17 @@ public final class UIKitScene: HostedScene {
             preferredContentSizeCategory = category
         }
     }
+    /// The host's safe area (a device frame's status bar and home indicator): the screen's safe
+    /// area insets follow it, and every window's views hear the change and lay out again.
+    public var hostSafeArea = EdgeInsets() {
+        didSet {
+            guard hostSafeArea != oldValue else { return }
+            UIScreen.main.safeAreaInsets = UIEdgeInsets(top: hostSafeArea.top, left: hostSafeArea.leading,
+                                                        bottom: hostSafeArea.bottom, right: hostSafeArea.trailing)
+            for window in windows { window.safeAreaDidChange() }
+            setNeedsFrame()
+        }
+    }
     /// The host's visibility and focus drive the app's lifecycle (App/UIScene.swift).
     public var hostIsVisible = true {
         didSet { if hostIsVisible != oldValue { applyLifecycle(from: (oldValue, hostIsFocused)) } }
