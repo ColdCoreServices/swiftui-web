@@ -15,7 +15,7 @@ browser draws it at any scale; its point size comes from its width/height or vie
 is rasterised at 1×, 2× and 3× with `sips` as Xcode's actool does (skipped with a warning where
 `sips` is missing). Slicing metadata (`resizing`) becomes `capInsets` and `tilesCenter` on the set.
 Interface Builder files: every `*.storyboard` and `*.xib` under <dir> goes into the manifest as its
-XML tree ({tag, attrs, children}, nothing dropped), keyed by file name without its extension, and
+XML tree ({tag, attrs, children, and text when an element holds any}, nothing dropped), keyed by file name without its extension, and
 the string values of the first Info.plist go in as `infoPlist` (values Xcode fills at build time,
 `$(...)`, left out). The runtime builds storyboard scenes from those trees (UIStoryboard).
 `--icon <file>` copies the largest light PNG of the app's AppIcon set there (a page that shows the
@@ -391,7 +391,9 @@ def find_fonts(source):
 
 
 def xml_tree(element):
-    return {"tag": element.tag, "attrs": dict(element.attrib), "children": [xml_tree(child) for child in element]}
+    node = {"tag": element.tag, "attrs": dict(element.attrib), "children": [xml_tree(child) for child in element]}
+    if element.text and element.text.strip(): node["text"] = element.text
+    return node
 
 
 def find_interfaces(source, suffix):

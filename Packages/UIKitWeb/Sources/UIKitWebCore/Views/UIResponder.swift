@@ -56,9 +56,10 @@ open class UIResponder: UIResponderBase {
     open var next: UIResponder? { nil }
 
     /// Called on an object a nib or storyboard made, once its outlets are connected. Apple declares
-    /// these two on NSObject; nothing here loads nibs, so only a subclass's own `super` call
-    /// reaches them, and they do nothing (AcknowList's table controller overrides awakeFromNib).
-    /// Not on a Mac host, where AppKit already gives NSObject both.
+    /// these two on NSObject; a storyboard scene sends awakeFromNib to its controller and views
+    /// (App/StoryboardBuilder.swift), nothing sends prepareForInterfaceBuilder, and both do
+    /// nothing here (AcknowList's table controller overrides awakeFromNib). Not on a Mac host,
+    /// where AppKit already gives NSObject both.
     #if !canImport(AppKit)
     #if canImport(ObjectiveC)
     @objc open func awakeFromNib() {}
@@ -67,6 +68,14 @@ open class UIResponder: UIResponderBase {
     open func awakeFromNib() {}
     open func prepareForInterfaceBuilder() {}
     #endif
+    func sendAwakeFromNib() { awakeFromNib() }
+    #else
+    // Do not call awakeFromNib() directly here: on a Mac host it lives in AppKit's NSObject
+    // category, which this module does not import, so only a send by selector reaches an override.
+    func sendAwakeFromNib() {
+        let selector = NSSelectorFromString("awakeFromNib")
+        if responds(to: selector) { _ = perform(selector) }
+    }
     #endif
 
     /// The standard edit actions (`UIResponderStandardEditActions`): the defaults do nothing;

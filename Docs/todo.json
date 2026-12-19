@@ -1133,8 +1133,8 @@
       "id": "uk-storyboards",
       "framework": "UIKit",
       "area": "App",
-      "title": "Storyboards and nibs",
-      "detail": "The compiled archives are undocumented binary formats, so the build reads the source XML instead: scripts/assets.py keeps each .storyboard and .xib in the asset manifest and UIStoryboard builds a scene's controller, views, buttons, constraints and actions from it (App/StoryboardBuilder.swift). Outlets, segues and nib loading are still open.",
+      "title": "Storyboard scenes from the asset manifest",
+      "detail": "The compiled archives are undocumented binary formats, so the build reads the source XML instead: scripts/assets.py keeps each .storyboard and .xib in the asset manifest, text included, and UIStoryboard builds a scene's controller, views, buttons (custom UIButton subclasses too), constraints (to the safe area, margins and top and bottom layout guides too) and actions from it, then sends awakeFromNib (App/StoryboardBuilder.swift). Outlets, segues and nib loading are uk-nibs.",
       "kind": "missing",
       "priority": "later",
       "status": "done",
@@ -1143,6 +1143,19 @@
         "Docs/decisions/0011-asset-catalogs.md"
       ],
       "done": "2026-12-19"
+    },
+    {
+      "id": "uk-nibs",
+      "framework": "UIKit",
+      "area": "App",
+      "title": "Outlets, segues and nibs",
+      "detail": "What a storyboard scene does not build yet: outlet connections (IBOutlet properties stay nil), segues, labels, table, collection, navigation and tab bar controllers from a storyboard, and nib loading (UINib.instantiate returns no objects, Bundle.loadNibNamed returns nil, init(nibName:bundle:) loads no view). The manifest already holds each .xib's tree.",
+      "kind": "missing",
+      "priority": "later",
+      "status": "planned",
+      "refs": [
+        "Docs/decisions/0014-uikitweb.md"
+      ]
     },
     {
       "id": "pf-browser-sessions",

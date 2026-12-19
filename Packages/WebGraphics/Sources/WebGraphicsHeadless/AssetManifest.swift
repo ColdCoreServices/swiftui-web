@@ -68,7 +68,8 @@ extension AssetCatalog {
             let tag: String
             let attrs: [String: String]
             let children: [Node]
-            var interfaceNode: InterfaceNode { InterfaceNode(tag: tag, attributes: attrs, children: children.map(\.interfaceNode)) }
+            let text: String?
+            var interfaceNode: InterfaceNode { InterfaceNode(tag: tag, attributes: attrs, children: children.map(\.interfaceNode), text: text) }
         }
         let images: [String: ImageSet]
         let colors: [String: ColorSet]

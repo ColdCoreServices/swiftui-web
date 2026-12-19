@@ -141,16 +141,19 @@ public struct DataVariant: Hashable, Sendable {
 }
 
 /// One element of an Interface Builder document (a `.storyboard` or `.xib`) as the build reads
-/// it: the tag, its attributes and its child elements, with nothing dropped.
+/// it: the tag, its attributes, its child elements and its text (a `<mutableString>`'s
+/// content, nil when the element holds only whitespace), with nothing dropped.
 public struct InterfaceNode: Hashable, Sendable {
     public var tag: String
     public var attributes: [String: String]
     public var children: [InterfaceNode]
+    public var text: String?
 
-    public init(tag: String, attributes: [String: String] = [:], children: [InterfaceNode] = []) {
+    public init(tag: String, attributes: [String: String] = [:], children: [InterfaceNode] = [], text: String? = nil) {
         self.tag = tag
         self.attributes = attributes
         self.children = children
+        self.text = text
     }
 }
 

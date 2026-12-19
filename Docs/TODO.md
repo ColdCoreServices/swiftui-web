@@ -5,8 +5,9 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 | Framework | Open items | next | soon | later |
 |---|---|---|---|---|
 | SwiftUI | 1 | 1 | 0 | 0 |
+| UIKit | 1 | 0 | 0 | 1 |
 | Platform | 2 | 0 | 1 | 1 |
-| **All** | **3** | 1 | 1 | 1 |
+| **All** | **4** | 1 | 1 | 2 |
 
 ## Next (Phase 8, in order)
 
@@ -24,6 +25,11 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 
 ## Later (needs a decision, a subsystem or a platform)
 
+### UIKit
+
+- ☐ **Outlets, segues and nibs** `uk-nibs` · App · missing  
+  What a storyboard scene does not build yet: outlet connections (IBOutlet properties stay nil), segues, labels, table, collection, navigation and tab bar controllers from a storyboard, and nib loading (UINib.instantiate returns no objects, Bundle.loadNibNamed returns nil, init(nibName:bundle:) loads no view). The manifest already holds each .xib's tree. ([0014-uikitweb.md](Docs/decisions/0014-uikitweb.md))
+
 ### Platform
 
 - ☐ **Durable files on wasm** `pf-persistence` · wasm · accepted  
@@ -31,7 +37,7 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 
 ## Landed
 
-- ☑ 2026-12-19 **Storyboards and nibs** `uk-storyboards` · UIKit · App
+- ☑ 2026-12-19 **Storyboard scenes from the asset manifest** `uk-storyboards` · UIKit · App
 - ☑ 2026-10-23 **Speech, audio and notifications for the web** `pf-non-web-frameworks` · Platform · wasm
 - ☑ 2026-10-23 **Open-source apps as a check** `ap-app-ports` · Platform · Examples
 - ☑ 2026-10-23 **Speech over the Web Speech API** `pf-speech` · Platform · Platform

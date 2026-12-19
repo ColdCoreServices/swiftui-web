@@ -26,14 +26,14 @@ import Testing
     }
 
     @Test func writesTheLargestLightImageOfTheAppIconSet() async throws {
-        let (status, icon) = try await icon(from: "Fixtures/Storyboard/Start")
+        let (status, icon) = try await icon(from: "Packages/UIKitWeb/Tests/StoryboardApp")
         #expect(status == 0)
-        let expected = Self.repository.appendingPathComponent("Fixtures/Storyboard/Start/Assets.xcassets/AppIcon.appiconset/Icon-180.png")
+        let expected = Self.repository.appendingPathComponent("Packages/UIKitWeb/Tests/StoryboardApp/Assets.xcassets/AppIcon.appiconset/Icon-180.png")
         #expect(try Data(contentsOf: icon) == Data(contentsOf: expected))
     }
 
     @Test func writesNoIconForAnAppWithoutOne() async throws {
-        let (status, icon) = try await icon(from: "Fixtures/Storyboard/Start/Base.lproj")
+        let (status, icon) = try await icon(from: "Packages/UIKitWeb/Tests/StoryboardApp/Base.lproj")
         #expect(status == 0)
         #expect(!FileManager.default.fileExists(atPath: icon.path))
     }

@@ -6,8 +6,14 @@ import WebFoundation   // NSCoder, for init?(coder:)
 /// A control that executes your custom code in response to user interactions.
 @preconcurrency @MainActor
 open class UIButton: UIControl, UIAccessibilityContentSizeCategoryImageAdjusting {
-    /// No archive to decode on the web: nil, as for an archive this class cannot read.
-    public required init?(coder: NSCoder) { return nil }
+    /// A storyboard's button (a custom subclass on a storyboard button included), of the type its
+    /// `UIButtonType` gives; nil for any other archive, which the web cannot read.
+    public required init?(coder: NSCoder) {
+        guard coder is StoryboardCoder else { return nil }
+        buttonType = ButtonType(rawValue: coder.decodeInteger(forKey: "UIButtonType")) ?? .custom
+        super.init(frame: .zero)
+        setUpContent()
+    }
 
     public enum ButtonType: Int, Sendable {
         case custom = 0, system, detailDisclosure, infoLight, infoDark, contactAdd, close
@@ -67,10 +73,14 @@ open class UIButton: UIControl, UIAccessibilityContentSizeCategoryImageAdjusting
     public init(type: ButtonType) {
         buttonType = type
         super.init(frame: .zero)
+        setUpContent()
+    }
+
+    private func setUpContent() {
         isAccessibilityElement = true
         accessibilityTraits = .button
         // A system button's title is 15 pt, a custom button's 18 (uikit/button/looks).
-        titleLabel?.font = .systemFont(ofSize: type == .system ? 15 : 18)
+        titleLabel?.font = .systemFont(ofSize: buttonType == .system ? 15 : 18)
         titleLabel?.textAlignment = .center
         titleLabel?.isUserInteractionEnabled = false
         titleLabel?.isAccessibilityElement = false

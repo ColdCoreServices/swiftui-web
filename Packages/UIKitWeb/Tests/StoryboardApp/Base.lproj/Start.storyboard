@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="8191" systemVersion="14F27" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" initialViewController="vc-start">
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="8154"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="scene-start">
+            <objects>
+                <viewController storyboardIdentifier="Start" id="vc-start" customClass="StartViewController" customModule="UIKitWebTests" customModuleProvider="target" sceneMemberID="viewController">
+                    <layoutGuides>
+                        <viewControllerLayoutGuide type="top" id="guide-top"/>
+                        <viewControllerLayoutGuide type="bottom" id="guide-bottom"/>
+                    </layoutGuides>
+                    <view key="view" contentMode="scaleToFill" id="view-root">
+                        <rect key="frame" x="0.0" y="0.0" width="600" height="600"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="roundedRect" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" customClass="RoundedButton" customModule="UIKitWebTests" customModuleProvider="target" id="button-tap">
+                                <rect key="frame" x="261" y="285" width="78" height="30"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="120" id="c-width"/>
+                                </constraints>
+                                <state key="normal" title="Tap">
+                                    <color key="titleShadowColor" white="0.5" alpha="1" colorSpace="calibratedWhite"/>
+                                </state>
+                                <connections>
+                                    <action selector="tapped:" destination="vc-start" eventType="touchUpInside" id="action-tap"/>
+                                </connections>
+                            </button>
+                            <view tag="1" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" customClass="AwakeCountingView" customModule="UIKitWebTests" customModuleProvider="target" id="view-safe">
+                                <rect key="frame" x="0.0" y="28" width="100" height="20"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="100" id="c-safe-w"/>
+                                    <constraint firstAttribute="height" constant="20" id="c-safe-h"/>
+                                </constraints>
+                            </view>
+                            <view tag="2" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="view-top-guide">
+                                <rect key="frame" x="0.0" y="40" width="100" height="20"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="100" id="c-top-w"/>
+                                    <constraint firstAttribute="height" constant="20" id="c-top-h"/>
+                                </constraints>
+                            </view>
+                            <view tag="3" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="view-bottom-guide">
+                                <rect key="frame" x="0.0" y="570" width="100" height="20"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="100" id="c-bottom-w"/>
+                                    <constraint firstAttribute="height" constant="20" id="c-bottom-h"/>
+                                </constraints>
+                            </view>
+                        </subviews>
+                        <color key="backgroundColor" white="1" alpha="1" colorSpace="custom" customColorSpace="calibratedWhite"/>
+                        <constraints>
+                            <constraint firstItem="button-tap" firstAttribute="centerX" secondItem="view-root" secondAttribute="centerX" id="c-x"/>
+                            <constraint firstItem="button-tap" firstAttribute="centerY" secondItem="view-root" secondAttribute="centerY" id="c-y"/>
+                            <constraint firstItem="button-tap" firstAttribute="height" relation="greaterThanOrEqual" secondItem="view-root" secondAttribute="height" multiplier="1:20" priority="999" id="c-h"/>
+                            <constraint firstItem="view-safe" firstAttribute="top" secondItem="safe-area" secondAttribute="top" constant="8" id="c-safe-top"/>
+                            <constraint firstItem="view-safe" firstAttribute="leading" secondItem="view-root" secondAttribute="leading" id="c-safe-x"/>
+                            <constraint firstItem="view-top-guide" firstAttribute="top" secondItem="guide-top" secondAttribute="bottom" constant="20" id="c-top-guide"/>
+                            <constraint firstItem="view-top-guide" firstAttribute="leading" secondItem="view-root" secondAttribute="leading" id="c-top-x"/>
+                            <constraint firstItem="guide-bottom" firstAttribute="top" secondItem="view-bottom-guide" secondAttribute="bottom" constant="10" id="c-bottom-guide"/>
+                            <constraint firstItem="view-bottom-guide" firstAttribute="leading" secondItem="view-root" secondAttribute="leading" id="c-bottom-x"/>
+                        </constraints>
+                        <viewLayoutGuide key="safeArea" id="safe-area"/>
+                    </view>
+                    <simulatedOrientationMetrics key="simulatedOrientationMetrics"/>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="first-responder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="147" y="211"/>
+        </scene>
+    </scenes>
+</document>

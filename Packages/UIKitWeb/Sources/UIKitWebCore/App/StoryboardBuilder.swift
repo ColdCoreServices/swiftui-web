@@ -2,8 +2,9 @@
 // tree (`AssetCatalog.storyboards`), and this builds a scene's controller and views from it as
 // UIKit's nib loading does. Built: view controllers (a custom class through `init(coder:)`),
 // views and buttons with their frames, colours, autoresizing masks and button states, the
-// constraints between them, and button actions. Any other view element becomes an empty view of
-// its frame, reported once per build through `UIStoryboard.reportSkipped`.
+// constraints between them and to the safe area, margins and top and bottom layout guides,
+// button actions, and `awakeFromNib`. Any other view element becomes an empty view of its frame,
+// reported once per build through `UIStoryboard.reportSkipped`.
 import WebFoundation
 
 struct StoryboardScene {
@@ -11,14 +12,20 @@ struct StoryboardScene {
     let element: InterfaceNode
 }
 
-/// The coder a storyboard controller or custom view is made with. It holds no values: the
-/// builder applies the element's settings after the object is made.
+/// The coder a storyboard controller or custom view is made with. It holds only the integers a
+/// class needs while it is made (a button's `UIButtonType`, Apple's archive key); the builder
+/// applies the element's other settings after the object is made.
 final class StoryboardCoder: NSCoder {
+    private let integers: [String: Int]
+    init(integers: [String: Int] = [:]) {
+        self.integers = integers
+        super.init()
+    }
     override var allowsKeyedCoding: Bool { true }
-    override func containsValue(forKey key: String) -> Bool { false }
+    override func containsValue(forKey key: String) -> Bool { integers[key] != nil }
     override func decodeObject(forKey key: String) -> Any? { nil }
     override func decodeBool(forKey key: String) -> Bool { false }
-    override func decodeInteger(forKey key: String) -> Int { 0 }
+    override func decodeInteger(forKey key: String) -> Int { integers[key] ?? 0 }
     override func decodeDouble(forKey key: String) -> Double { 0 }
 }
 
@@ -28,6 +35,7 @@ final class StoryboardBuilder {
     private var objects: [String: AnyObject] = [:]
     private var pendingConstraints: [(holder: UIView, element: InterfaceNode)] = []
     private var pendingActions: [(control: UIControl, element: InterfaceNode)] = []
+    private var madeViews: [UIView] = []
     private var reported: Set<String> = []
 
     init(storyboard: UIStoryboard) {
@@ -72,6 +80,7 @@ final class StoryboardBuilder {
             made = UIViewController(nibName: nil, bundle: nil)
         }
         made?.storyboardScene = StoryboardScene(storyboard: storyboard, element: element)
+        made?.sendAwakeFromNib()
         return made
     }
 
@@ -79,13 +88,18 @@ final class StoryboardBuilder {
         guard let viewElement = element.children.first(where: { $0.attributes["key"] == "view" }) else { return nil }
         if let id = element.attributes["id"] { objects[id] = controller }
         let view = makeView(viewElement)
+        addControllerLayoutGuides(of: element, to: view)
         connectConstraints()
         connectActions()
+        // Each view hears awakeFromNib once the scene's views, constraints and actions are in place.
+        for made in madeViews { made.sendAwakeFromNib() }
+        madeViews = []
         return view
     }
 
     private func makeView(_ element: InterfaceNode) -> UIView {
         let view = instantiate(element)
+        madeViews.append(view)
         if let id = element.attributes["id"] { objects[id] = view }
         apply(element, to: view)
         for child in element.children {
@@ -98,6 +112,13 @@ final class StoryboardBuilder {
                 if let control = view as? UIControl {
                     pendingActions += child.children.filter { $0.tag == "action" }.map { (control, $0) }
                 }
+            case "viewLayoutGuide":
+                guard let id = child.attributes["id"] else { break }
+                switch child.attributes["key"] {
+                case "safeArea": objects[id] = view.safeAreaLayoutGuide
+                case "margins": objects[id] = view.layoutMarginsGuide
+                default: report("UIStoryboard: layout guide \(child.attributes["key"] ?? "") is not built yet; its constraints are left out")
+                }
             default:
                 break
             }
@@ -105,11 +126,33 @@ final class StoryboardBuilder {
         return view
     }
 
+    /// The controller's top and bottom layout guides (Xcode 8 and earlier): the top one spans the
+    /// root view's top to its safe area's top, the bottom one its safe area's bottom to its bottom.
+    private func addControllerLayoutGuides(of element: InterfaceNode, to root: UIView) {
+        for guides in element.children where guides.tag == "layoutGuides" {
+            for child in guides.children where child.tag == "viewControllerLayoutGuide" {
+                guard let id = child.attributes["id"], let type = child.attributes["type"], type == "top" || type == "bottom" else { continue }
+                let guide = UILayoutGuide()
+                root.addLayoutGuide(guide)
+                let safeArea = root.safeAreaLayoutGuide
+                NSLayoutConstraint.activate([
+                    guide.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                    guide.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                    type == "top" ? guide.topAnchor.constraint(equalTo: root.topAnchor) : guide.topAnchor.constraint(equalTo: safeArea.bottomAnchor),
+                    type == "top" ? guide.bottomAnchor.constraint(equalTo: safeArea.topAnchor) : guide.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+                ])
+                objects[id] = guide
+            }
+        }
+    }
+
     private func instantiate(_ element: InterfaceNode) -> UIView {
         let frame = Self.rect(element, key: "frame") ?? .zero
+        let buttonType = Self.buttonTypes[element.attributes["buttonType"] ?? "custom"] ?? .custom
         if let className = element.attributes["customClass"] {
             if let type = Self.classNamed(className, module: element.attributes["customModule"]) as? UIView.Type {
-                if let view = type.init(coder: StoryboardCoder()) {
+                let coder = StoryboardCoder(integers: element.tag == "button" ? ["UIButtonType": buttonType.rawValue] : [:])
+                if let view = type.init(coder: coder) {
                     view.frame = frame
                     return view
                 }
@@ -122,7 +165,7 @@ final class StoryboardBuilder {
         case "view":
             return UIView(frame: frame)
         case "button":
-            let button = UIButton(type: Self.buttonTypes[element.attributes["buttonType"] ?? "custom"] ?? .custom)
+            let button = UIButton(type: buttonType)
             button.frame = frame
             return button
         default:

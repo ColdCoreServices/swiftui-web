@@ -13,6 +13,10 @@
                             <datePicker contentMode="scaleToFill" id="picker-two">
                                 <rect key="frame" x="10" y="240" width="300" height="200"/>
                             </datePicker>
+                            <textView clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" id="text-one">
+                                <rect key="frame" x="10" y="460" width="300" height="100"/>
+                                <mutableString key="text">Lorem ipsum</mutableString>
+                            </textView>
                         </subviews>
                     </view>
                 </viewController>
