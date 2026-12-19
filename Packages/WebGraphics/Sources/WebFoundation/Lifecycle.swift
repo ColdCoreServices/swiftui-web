@@ -21,6 +21,13 @@ public final class Timer: _WebObjectBase, @unchecked Sendable {
         self.repeats = repeats
     }
 
+    /// A timer with no interval and no action, as `NSObject`'s initializer makes one: it is not
+    /// valid, so it never fires and a run loop never schedules it.
+    public override convenience init() {
+        self.init(timeInterval: 0, repeats: false)
+        isValid = false
+    }
+
     /// A timer that runs `block` after each interval once it is added to a run loop
     /// (`RunLoop.main.add(_:forMode:)`).
     public convenience init(timeInterval interval: TimeInterval, repeats: Bool, block: @escaping @Sendable (Timer) -> Void) {
