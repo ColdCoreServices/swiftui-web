@@ -1,11 +1,12 @@
-// Storyboards and nibs: Interface Builder archives, which the web has none of (an app's bundle
-// here holds no compiled storyboards or nibs). A storyboard opens with no scenes in it and a
+// Storyboards and nibs. The app's storyboards reach the page as their XML trees in the asset
+// manifest (scripts/assets.py), and a storyboard named there builds its scenes from them
+// (App/StoryboardBuilder.swift). A storyboard the manifest lacks opens with no scenes in it and a
 // nib loads no objects, so code that builds its interface in code and only names an archive on
 // a path it never takes (SwiftyFORM's `storyboard(_:bundle:)` form item, its nib-loading
 // helper) compiles and runs; code that does take that path gets what UIKit gives for an
-// archive that holds nothing. A storyboard's segues come from its archive too, so a controller
-// here has none to perform by identifier; a segue made in code (`UIStoryboardSegue(identifier:
-// source:destination:performHandler:)`) performs as UIKit's does.
+// archive that holds nothing. Segues are not built, so a controller here has none to perform by
+// identifier; a segue made in code (`UIStoryboardSegue(identifier:source:destination:performHandler:)`)
+// performs as UIKit's does.
 #if os(WASI)
 import WebFoundation
 #else
@@ -15,30 +16,43 @@ import Foundation
 /// A storyboard: the scenes of an app's interface, made from an Interface Builder archive.
 @preconcurrency @MainActor
 open class UIStoryboard {
+    package static var reportSkipped: (String) -> Void = { print($0) }
+
     /// The storyboard's name in its bundle.
     let name: String
 
-    /// The storyboard named `name` in `bundle` (the main bundle when nil). The web has no
-    /// archive to read, so it holds no scenes.
+    /// The storyboard named `name` in `bundle` (the main bundle when nil): the manifest's
+    /// document of that name, or one with no scenes when the manifest has none.
     public init(name: String, bundle storyboardBundleOrNil: Bundle?) {
         self.name = name
     }
 
-    /// The storyboard's initial view controller: none, as for a storyboard with no initial scene.
-    open func instantiateInitialViewController() -> UIViewController? { nil }
+    var document: InterfaceNode? { UIKitScene.shared.assetCatalog.storyboards[name] }
 
-    /// The initial view controller made by `block` from its archive: none, as there is no scene.
-    open func instantiateInitialViewController<ViewController: UIViewController>(creator block: ((NSCoder) -> ViewController?)? = nil) -> ViewController? { nil }
-
-    /// The scene with `identifier`. A storyboard with no scenes has none, which UIKit reports by
-    /// stopping the app, as this does.
-    open func instantiateViewController(withIdentifier identifier: String) -> UIViewController {
-        fatalError("Storyboard (\(name)) doesn't contain a view controller with identifier '\(identifier)'")
+    /// The storyboard's initial view controller, or nil when it has no initial scene.
+    open func instantiateInitialViewController() -> UIViewController? {
+        guard let document, let element = StoryboardBuilder.initialController(in: document) else { return nil }
+        return StoryboardBuilder(storyboard: self).controller(of: element, creator: nil)
     }
 
-    /// The scene with `identifier`, made by `block`: there is none, as above.
+    /// The initial view controller, made by `block` with the scene's coder; when `block` is nil
+    /// or returns nil, made with the controller class's `init(coder:)`.
+    open func instantiateInitialViewController<ViewController: UIViewController>(creator block: ((NSCoder) -> ViewController?)? = nil) -> ViewController? {
+        guard let document, let element = StoryboardBuilder.initialController(in: document) else { return nil }
+        return StoryboardBuilder(storyboard: self).controller(of: element, creator: block.map { make in { make($0) } }) as? ViewController
+    }
+
+    /// The scene with `identifier`. A storyboard without one stops the app, as UIKit's does.
+    open func instantiateViewController(withIdentifier identifier: String) -> UIViewController {
+        instantiateViewController(identifier: identifier, creator: nil)
+    }
+
     open func instantiateViewController<ViewController: UIViewController>(identifier: String, creator block: ((NSCoder) -> ViewController?)? = nil) -> ViewController {
-        fatalError("Storyboard (\(name)) doesn't contain a view controller with identifier '\(identifier)'")
+        guard let document, let element = StoryboardBuilder.controller(identifier: identifier, in: document),
+              let controller = StoryboardBuilder(storyboard: self).controller(of: element, creator: block.map { make in { make($0) } }) as? ViewController else {
+            fatalError("Storyboard (\(name)) doesn't contain a view controller with identifier '\(identifier)'")
+        }
+        return controller
     }
 }
 
@@ -104,6 +118,5 @@ extension Bundle {
 }
 
 extension UIViewController {
-    /// The storyboard the controller came from: none, as no controller here comes from one.
-    public var storyboard: UIStoryboard? { nil }
+    public var storyboard: UIStoryboard? { storyboardScene?.storyboard }
 }

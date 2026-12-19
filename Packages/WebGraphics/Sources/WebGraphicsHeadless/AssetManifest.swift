@@ -64,10 +64,19 @@ extension AssetCatalog {
         struct DataSet: Decodable {
             let variants: [DataEntry]
         }
+        struct Node: Decodable {
+            let tag: String
+            let attrs: [String: String]
+            let children: [Node]
+            var interfaceNode: InterfaceNode { InterfaceNode(tag: tag, attributes: attrs, children: children.map(\.interfaceNode)) }
+        }
         let images: [String: ImageSet]
         let colors: [String: ColorSet]
         let fonts: [String: FontEntry]?
         let data: [String: DataSet]?
+        let storyboards: [String: Node]?
+        let nibs: [String: Node]?
+        let infoPlist: [String: String]?
     }
 
     public init(manifestData data: Data) throws {
@@ -98,7 +107,9 @@ extension AssetCatalog {
         for (name, set) in document.data ?? [:] {
             data[name] = set.variants.map { DataVariant(idiom: $0.idiom ?? "universal", base64: $0.base64, typeIdentifier: $0.typeIdentifier) }
         }
-        self.init(images: images, colors: colors, fonts: fonts, data: data)
+        self.init(images: images, colors: colors, fonts: fonts, data: data,
+                  storyboards: (document.storyboards ?? [:]).mapValues(\.interfaceNode),
+                  nibs: (document.nibs ?? [:]).mapValues(\.interfaceNode), infoPlist: document.infoPlist ?? [:])
     }
 
     public init(contentsOf url: URL) throws {

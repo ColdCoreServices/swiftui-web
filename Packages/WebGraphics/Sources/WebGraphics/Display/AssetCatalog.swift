@@ -140,6 +140,20 @@ public struct DataVariant: Hashable, Sendable {
     }
 }
 
+/// One element of an Interface Builder document (a `.storyboard` or `.xib`) as the build reads
+/// it: the tag, its attributes and its child elements, with nothing dropped.
+public struct InterfaceNode: Hashable, Sendable {
+    public var tag: String
+    public var attributes: [String: String]
+    public var children: [InterfaceNode]
+
+    public init(tag: String, attributes: [String: String] = [:], children: [InterfaceNode] = []) {
+        self.tag = tag
+        self.attributes = attributes
+        self.children = children
+    }
+}
+
 /// Every image and colour set of an app's catalogs, keyed by name (`Folder/name` for
 /// namespaced folders), and the font files it bundles, keyed by PostScript name.
 public struct AssetCatalog: Sendable, Equatable {
@@ -152,15 +166,24 @@ public struct AssetCatalog: Sendable, Equatable {
     /// and the catalogs' source language (`Bundle.developmentLocalization`).
     public var localizations: [String]
     public var sourceLanguage: String?
+    /// The app's storyboards and nibs, keyed by file name without its extension.
+    public var storyboards: [String: InterfaceNode]
+    public var nibs: [String: InterfaceNode]
+    /// The string values of the app's `Info.plist`, without the ones Xcode fills in at build time.
+    public var infoPlist: [String: String]
 
     public init(images: [String: CatalogImage] = [:], colors: [String: [ColorVariant]] = [:], fonts: [String: FontResource] = [:],
-                localizations: [String] = [], sourceLanguage: String? = nil, data: [String: [DataVariant]] = [:]) {
+                localizations: [String] = [], sourceLanguage: String? = nil, data: [String: [DataVariant]] = [:],
+                storyboards: [String: InterfaceNode] = [:], nibs: [String: InterfaceNode] = [:], infoPlist: [String: String] = [:]) {
         self.images = images
         self.data = data
         self.colors = colors
         self.fonts = fonts
         self.localizations = localizations
         self.sourceLanguage = sourceLanguage
+        self.storyboards = storyboards
+        self.nibs = nibs
+        self.infoPlist = infoPlist
     }
 
     /// The font named by `Font.custom` (its PostScript name, full name or family).

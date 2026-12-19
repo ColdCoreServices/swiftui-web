@@ -14,9 +14,16 @@ Outputs (all optional): --json <file> the manifest as JSON; --js <file> the same
 browser draws it at any scale; its point size comes from its width/height or viewBox) and a PDF
 is rasterised at 1×, 2× and 3× with `sips` as Xcode's actool does (skipped with a warning where
 `sips` is missing). Slicing metadata (`resizing`) becomes `capInsets` and `tilesCenter` on the set.
+Interface Builder files: every `*.storyboard` and `*.xib` under <dir> goes into the manifest as its
+XML tree ({tag, attrs, children}, nothing dropped), keyed by file name without its extension, and
+the string values of the first Info.plist go in as `infoPlist` (values Xcode fills at build time,
+`$(...)`, left out). The runtime builds storyboard scenes from those trees (UIStoryboard).
+`--icon <file>` copies the largest light PNG of the app's AppIcon set there (a page that shows the
+app on a home screen, simflow's, uses it); the manifest itself holds no app icons.
 Unsupported: symbol sets, sprite atlases, high-contrast and Display P3 variants (recorded but
 ignored by the runtime), data sets, app icons. Each is reported on stderr."""
-import argparse, base64, json, re, shutil, struct, subprocess, sys
+import argparse, base64, json, plistlib, re, shutil, struct, subprocess, sys
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 SKIPPED_DIRS = {".build", "node_modules", ".git", ".swiftpm"}
@@ -383,6 +390,51 @@ def find_fonts(source):
     return found
 
 
+def xml_tree(element):
+    return {"tag": element.tag, "attrs": dict(element.attrib), "children": [xml_tree(child) for child in element]}
+
+
+def find_interfaces(source, suffix):
+    if source.is_file(): return {}
+    found = {}
+    for path in sorted(source.rglob("*" + suffix)):
+        if any(part in SKIPPED_DIRS for part in path.relative_to(source).parts): continue
+        try:
+            found[path.stem] = xml_tree(ElementTree.parse(path).getroot())
+        except ElementTree.ParseError as error:
+            warn(f"{path.relative_to(source)}: not read, {error}")
+    return found
+
+
+def info_plist(source):
+    if source.is_file(): return {}
+    for path in sorted(source.rglob("Info.plist")):
+        if any(part in SKIPPED_DIRS for part in path.relative_to(source).parts): continue
+        with path.open("rb") as handle:
+            values = plistlib.load(handle)
+        return {key: value for key, value in sorted(values.items())
+                if isinstance(value, str) and "$(" not in value and "${" not in value}
+    return {}
+
+
+def app_icon(catalogs):
+    """The largest PNG of the app's icon set (the one named AppIcon, else the first), or None.
+    A dark or tinted variant (`appearances`) is not the home screen's icon, so it never wins."""
+    sets = sorted((path for catalog in catalogs for path in sorted(catalog.rglob("*.appiconset"))),
+                  key=lambda path: path.stem != "AppIcon")
+    for directory in sets:
+        images = []
+        for entry in read_contents(directory).get("images", []):
+            filename = entry.get("filename")
+            if not filename or entry.get("appearances"): continue
+            path = directory / filename
+            if not path.exists() or path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n": continue
+            width, height = image_size(path)
+            images.append((width * height, path))
+        if images: return max(images, key=lambda item: item[0])[1]
+    return None
+
+
 def find_catalogs(source):
     if source.suffix == ".xcassets": return [source]
     found = []
@@ -398,6 +450,7 @@ def main():
     parser.add_argument("--out", help="directory to copy the image files into")
     parser.add_argument("--json", help="write the manifest as JSON to this file")
     parser.add_argument("--js", help="write the manifest as a script setting window.__swiftuiwebAssets")
+    parser.add_argument("--icon", help="copy the largest PNG of the app's AppIcon set to this file")
     args = parser.parse_args()
     source = Path(args.source).resolve()
     out = Path(args.out).resolve() if args.out else None
@@ -431,7 +484,9 @@ def main():
                 "images": dict(sorted(catalog.images.items())), "colors": dict(sorted(catalog.colors.items())),
                 "data": dict(sorted(catalog.data.items())),
                 "fonts": dict(sorted(fonts.items())),
-                "localizations": localizations["languages"], "sourceLanguage": localizations["source"]}
+                "localizations": localizations["languages"], "sourceLanguage": localizations["source"],
+                "storyboards": find_interfaces(source, ".storyboard"), "nibs": find_interfaces(source, ".xib"),
+                "infoPlist": info_plist(source)}
     text = json.dumps(manifest, indent=2, sort_keys=True)
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
@@ -441,6 +496,13 @@ def main():
         # `base` resolves image files relative to this script's own URL, wherever the page lives.
         Path(args.js).write_text("(function(){var s=document.currentScript;var base=s&&s.src?s.src.replace(/[^/]*$/,''):'';"
                                  "var m=" + json.dumps(manifest, separators=(",", ":")) + ";m.base=base;window.__swiftuiwebAssets=m;})();\n")
+    if args.icon:
+        icon = app_icon(catalogs)
+        if icon is None:
+            warn("no app icon set with a PNG; no icon written")
+        else:
+            Path(args.icon).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(icon, args.icon)
     print(f"assets: {len(catalog.images)} image set(s), {len(catalog.colors)} colour set(s), {len(catalog.data)} data set(s) from {len(catalogs)} catalog(s), {len(fonts)} font(s)", file=sys.stderr)
 
 

@@ -58,8 +58,14 @@ open class UIViewController: UIResponder, UITraitEnvironment, UITraitChangeObser
         viewDidLoad()
     }
 
-    /// Creates the view the controller manages. The default makes a plain view.
+    var storyboardScene: StoryboardScene?
+
+    /// Creates the view the controller manages: its storyboard scene's view, else a plain view.
     open func loadView() {
+        if let scene = storyboardScene, let view = StoryboardBuilder(storyboard: scene.storyboard).view(of: scene.element, for: self) {
+            self.view = view
+            return
+        }
         let view = UIView(frame: UIScreen.main.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         self.view = view

@@ -259,14 +259,15 @@ extension UISceneSession: Hashable {
 
 extension UIKitScene {
     /// The launch sequence with a delegate the caller made (a SwiftUI app's
-    /// `@UIApplicationDelegateAdaptor`; `main()` makes its own): the launch callbacks and
-    /// notification, the delegate's window shown, then the scene: the delegate's
-    /// `configurationForConnecting` names the scene delegate class (`delegateClass`), else the
-    /// registered `sceneDelegateType`; with one, the scene connects and activates through it,
-    /// without one the app becomes active directly.
+    /// `@UIApplicationDelegateAdaptor`; `main()` makes its own): the main storyboard's window
+    /// handed to the delegate, the launch callbacks and notification, the delegate's window
+    /// shown, then the scene: the delegate's `configurationForConnecting` names the scene
+    /// delegate class (`delegateClass`), else the registered `sceneDelegateType`; with one, the
+    /// scene connects and activates through it, without one the app becomes active directly.
     public func launchApplication(delegate: any UIApplicationDelegate, launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
         let application = UIApplication.shared
         application.delegate = delegate
+        loadMainStoryboard(into: delegate)
         _ = delegate.application(application, willFinishLaunchingWithOptions: launchOptions)
         _ = delegate.application(application, didFinishLaunchingWithOptions: launchOptions)
         NotificationCenter.default.post(name: UIApplication.didFinishLaunchingNotification, object: application)
@@ -284,6 +285,17 @@ extension UIKitScene {
             delegate.applicationDidBecomeActive(application)
             NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: application)
         }
+    }
+
+    /// The Info.plist's `UIMainStoryboardFile`, as UIKit loads it before the launch callbacks:
+    /// its initial controller as the root of a window of the screen's bounds, which becomes the
+    /// delegate's window. An app with a scene delegate gets its window from the scene instead.
+    private func loadMainStoryboard(into delegate: any UIApplicationDelegate) {
+        guard sceneDelegateType == nil, let name = assetCatalog.infoPlist["UIMainStoryboardFile"],
+              let controller = UIStoryboard(name: name, bundle: nil).instantiateInitialViewController() else { return }
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = controller
+        delegate.window = window
     }
 
     /// A new instance of the scene delegate class: through `NSObject`'s initializer with the
