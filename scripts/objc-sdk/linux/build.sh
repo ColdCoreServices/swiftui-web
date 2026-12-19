@@ -34,9 +34,11 @@ python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
 # (hosttools, no early driver), and turns off libedit, libxml2 and zstd so that no tool loads a library that
 # SYSTEM_LIBRARIES in common.sh does not allow. Keep SWIFT_BUILD_STDLIB_CXX_MODULE off while the host stdlib is
 # off: on Linux its libstdcxx module map depends on the target swift-stdlib-linux, and CMake stops without it.
+# Keep --skip-build-linux, the Linux twin of COMMON_ARGS's --skip-build-osx: without it build-script asks ninja
+# for swift-test-stdlib-linux-x86_64, a target that CMake does not make while the stdlib flags are off.
 nice -n 19 ./swift/utils/build-script \
   --release --no-assertions --build-subdir objc-wasm --reconfigure \
-  --bootstrapping=hosttools --skip-early-swift-driver \
+  --skip-build-linux --bootstrapping=hosttools --skip-early-swift-driver \
   --skip-build-benchmarks --skip-test-swift --skip-test-cmark --skip-build-compiler-rt \
   --build-swift-dynamic-stdlib=0 --build-swift-dynamic-sdk-overlay=0 \
   --build-swift-static-stdlib=0 --build-swift-static-sdk-overlay=0 --build-swift-libexec=0 \
