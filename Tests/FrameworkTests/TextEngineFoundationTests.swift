@@ -101,12 +101,12 @@ private final class Count: @unchecked Sendable {
     // Linux's Foundation Timer has no initializer without arguments; Apple's (NSObject's) and the wasm one do.
     #if os(WASI) || canImport(Darwin)
     /// swift-2048 keeps `Timer()` as a placeholder and starts its first move at once because that
-    /// timer is not valid; it never fires, even when added to a run loop.
+    /// timer is not valid; firing it does nothing. Apple's crashes when added to a run loop, so this
+    /// test never adds one.
     @Test func aTimerMadeWithNoArgumentsIsNotValid() {
         let timer = Timer()
         #expect(!timer.isValid)
         timer.fire()
-        RunLoop.main.add(timer, forMode: .common)
         #expect(!timer.isValid)
         timer.invalidate()
         #expect(!timer.isValid)
