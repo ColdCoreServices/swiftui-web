@@ -43,6 +43,29 @@ import UIKit
         #expect(!UIKitScene.shared.isAnimating)
     }
 
+    /// The canvas host paints only when the scene asks for a frame: every step of a running
+    /// animation asks, the finishing one included (swift-2048's page sheet stopped half way up
+    /// until the next touch painted it).
+    @Test func eachAnimationStepAsksForAFrame() {
+        let window = window()
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        box.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        window.addSubview(box)
+        UIView.animate(withDuration: 1, delay: 0, options: .curveLinear, animations: {
+            box.frame = CGRect(x: 100, y: 0, width: 20, height: 20)
+        })
+        _ = fills(window)
+        #expect(!UIKitScene.shared.needsFrame)
+        #expect(UIKitScene.shared.advanceFrame(elapsed: 0.5))
+        #expect(UIKitScene.shared.needsFrame)
+        #expect(fills(window).contains("fillRect(50, 0, 20, 20) #FF0000"))
+        #expect(!UIKitScene.shared.advanceFrame(elapsed: 0.6))
+        #expect(UIKitScene.shared.needsFrame)
+        #expect(fills(window).contains("fillRect(100, 0, 20, 20) #FF0000"))
+        #expect(!UIKitScene.shared.advanceFrame(elapsed: 1.0 / 60))
+        #expect(!UIKitScene.shared.needsFrame)
+    }
+
     @Test func easingAndOpacity() {
         let window = window()
         let box = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))

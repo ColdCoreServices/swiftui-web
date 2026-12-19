@@ -301,6 +301,9 @@ extension UIKitScene {
         guard !animationGroups.isEmpty else { return false }
         let finished = animationGroups.filter { !$0.advance(by: elapsed) }
         animationGroups.removeAll { group in finished.contains { $0 === group } }
+        // Do not drop this request: the step moved presented values without any model change, and
+        // the canvas host paints only when asked, so the screen would keep a stale frame.
+        setNeedsFrame()
         for group in finished {
             let completion = group.completion
             group.completion = nil
