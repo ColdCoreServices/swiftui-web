@@ -213,8 +213,11 @@ public final class CanvasSceneHost {
         // under the well, opened inside the press's gesture; `input` events feed the well while
         // the chooser is open, `change` ends it. The input has no alpha: the well's stays.
         scene.colorPanelHandler = { [weak self] request in self?.showColorInput(request) ?? false }
-        // The system appearance, now and when it changes.
-        if let media = window.matchMedia?("(prefers-color-scheme: dark)").object {
+        // The appearance a page that draws its own device names with `data-appearance` ("light" or
+        // "dark") on the container; otherwise the system's, now and when it changes.
+        if let appearance = container.dataset.object?.appearance.string?.lowercased(), appearance == "light" || appearance == "dark" {
+            scene.hostColorScheme = appearance == "dark" ? .dark : .light
+        } else if let media = window.matchMedia?("(prefers-color-scheme: dark)").object {
             scene.hostColorScheme = (media.matches.boolean ?? false) ? .dark : .light
             let listener = JSClosure { [weak self] arguments in
                 MainActor.assumeIsolated {
@@ -432,7 +435,7 @@ public final class CanvasSceneHost {
         if let list = node.children.object {
             for index in 0..<Int(list.length.number ?? 0) { if let child = interfaceNode(list[index]) { children.append(child) } }
         }
-        return InterfaceNode(tag: tag, attributes: attributes, children: children)
+        return InterfaceNode(tag: tag, attributes: attributes, children: children, text: node.text.string)
     }
 
     /// Loads the catalog's font files as `FontFace`s under their PostScript and family names,

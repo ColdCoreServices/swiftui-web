@@ -2062,6 +2062,12 @@
           "status": "partial",
           "notes": "A page that draws a device frame around the app (simflow's iPhone) names the strips the frame covers on the host element as `data-safe-area=\"top,left,bottom,right\"` in points (2026-12-19); the canvas host reads it at launch and whenever it changes, and the UIKit scene's hostSafeArea sets the screen's safeAreaInsets, which every window's views then read, laying out again. Without the attribute the safe area stays zero, as before. Not done: SwiftUI scenes ignore it",
           "noFixture": "HostSafeAreaTests: the screen's and a root view's safe area insets follow the host's."
+        },
+        {
+          "api": "The system appearance from the host (`data-appearance`)",
+          "status": "partial",
+          "notes": "A page that draws its own device frame (simflow's iPhone) fixes the appearance with `data-appearance=\"light\"` or `\"dark\"` on the host element (2026-12-19); the canvas host reads it at launch before prefers-color-scheme, so an app keeps the device's appearance on a page in the other mode. Without the attribute the system's appearance applies and follows its changes. Not done: a change of the attribute after launch",
+          "noFixture": "simflow's ios-runtime browser case appearance.test.ts: on a page in dark mode, CounterApp draws its count in black."
         }
       ]
     },
