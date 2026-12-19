@@ -32,7 +32,8 @@ python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
 # flags, and a compiler with assertions on stops on app code that the Mac bundle builds. Do not copy the rest: this
 # build has no AArch64 target, no Apple platform to skip and no macOS SDK, builds with the stock toolchain
 # (hosttools, no early driver), and turns off libedit, libxml2 and zstd so that no tool loads a library that
-# SYSTEM_LIBRARIES in common.sh does not allow.
+# SYSTEM_LIBRARIES in common.sh does not allow. Keep SWIFT_BUILD_STDLIB_CXX_MODULE off while the host stdlib is
+# off: on Linux its libstdcxx module map depends on the target swift-stdlib-linux, and CMake stops without it.
 nice -n 19 ./swift/utils/build-script \
   --release --no-assertions --build-subdir objc-wasm --reconfigure \
   --bootstrapping=hosttools --skip-early-swift-driver \
@@ -41,7 +42,7 @@ nice -n 19 ./swift/utils/build-script \
   --build-swift-static-stdlib=0 --build-swift-static-sdk-overlay=0 --build-swift-libexec=0 \
   --llvm-targets-to-build="X86;WebAssembly" \
   --cmake-c-launcher="$(command -v ccache)" --cmake-cxx-launcher="$(command -v ccache)" \
-  --extra-cmake-options="-DLLVM_PARALLEL_LINK_JOBS=1 -DSWIFT_PARALLEL_LINK_JOBS=1 -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_ZSTD=OFF" \
+  --extra-cmake-options="-DLLVM_PARALLEL_LINK_JOBS=1 -DSWIFT_PARALLEL_LINK_JOBS=1 -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_ZSTD=OFF -DSWIFT_BUILD_STDLIB_CXX_MODULE=FALSE" \
   --jobs "$(nproc)"
 
 ccache --show-stats
