@@ -28,6 +28,25 @@ import UIKit
         frame.minX == 0 && abs(frame.minY - 29.86875) < 1e-6 && frame.width == 320 && abs(frame.height - 470) < 1e-6
     }
 
+    /// Under a status bar the page sheet starts at the safe area's top and runs to the bottom, as iOS 26.5 places it
+    /// on an iPhone 16: (0, 59, 393, 793), with no top inset of its own. With no safe area it keeps 29.86875.
+    @Test func thePageSheetStartsAtTheSafeAreasTop() {
+        let scene = UIKitScene.shared
+        scene.removeAllWindows()
+        scene.configureScreen(size: CGSize(width: 393, height: 852), scale: 3)
+        scene.hostSafeArea = EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0)
+        defer { scene.hostSafeArea = EdgeInsets() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        let sheet = UIViewController()
+        root.present(sheet, animated: false)
+        scene.layout(in: CGSize(width: 393, height: 852))
+        #expect(sheet.view.convert(sheet.view.bounds, to: window) == CGRect(x: 0, y: 59, width: 393, height: 793))
+        #expect(sheet.view.safeAreaInsets == UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0))
+    }
+
     @Test func presentationControllersFollowTheStyle() {
         let sheet = UIViewController()
         #expect(sheet.sheetPresentationController != nil && sheet.popoverPresentationController == nil)

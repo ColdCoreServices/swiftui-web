@@ -409,9 +409,11 @@ final class PresentationContainerView: UIView {
                 content.clipsToBounds = true
             } else {
                 // The page sheet: a card 29.86875 down to the bottom (measured in a 500 pt window with
-                // no status bar; uikit/sheet/page), 38 pt top corners, over a 20 % dim.
+                // no status bar; uikit/sheet/page), or from the safe area's top when that is lower (iOS 26.5
+                // on an iPhone 16: 59 down, to the bottom), 38 pt top corners, over a 20 % dim.
                 content.transform = .identity
-                content.frame = CGRect(x: 0, y: Self.sheetTop, width: size.width, height: size.height - 30)
+                let top = max(Self.sheetTop, safeAreaInsets.top)
+                content.frame = CGRect(x: 0, y: top, width: size.width, height: top > Self.sheetTop ? size.height - top : size.height - 30)
                 content.layer.cornerRadius = sheet?.preferredCornerRadius ?? 38
                 content.layer.cornerCurve = .continuous
                 content.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
