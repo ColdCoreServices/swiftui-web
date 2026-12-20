@@ -14,6 +14,8 @@ cd "$root"
 flags=(-c release -Xswiftc -Osize -Xswiftc -Xfrontend -Xswiftc -internalize-at-link)
 rm -rf "$out/stub" && mkdir -p "$out/stub"
 python3 "$here/bundle.py" stub --root "$root" --products "$here/products.txt" --out "$out/stub"
+# Resolve in a step of its own: SwiftPM on Linux at times crashes after its downloads, and the build is never retried.
+"$root/scripts/swift-retry-crash.sh" swift package --package-path "$out/stub" resolve
 swift build --disable-sandbox --package-path "$out/stub" --swift-sdk "$sdk" "${flags[@]}"
 python3 "$here/bundle.py" pack --root "$root" --products "$here/products.txt" --stub "$out/stub" \
   --sdk "$sdk" --sdk-sha256 "$sdk_sha256" --flags "${flags[*]}" --out "$out"

@@ -11,11 +11,16 @@ on:
         type: string
         default: "1"
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: wasm-frameworks-${{ github.sha }}
   cancel-in-progress: false
+env:
+  RELEASE_TAG: wasm-frameworks-${{ github.sha }}-${{ inputs.revision || '1' }}
+  SDK_ID: swift-6.3.3-RELEASE_wasm-objc
 jobs:
+  # Do not give this job contents: write. ci-git-auth.sh puts the job's token where every later step reads it, and the
+  # build runs the manifests and macros of other packages.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -23,20 +28,21 @@ jobs:
       # Do not move to a newer Debian: simflow's runners are Debian bookworm, and the bundle must come from the same compiler.
       image: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
     env:
-      RELEASE_TAG: wasm-frameworks-${{ github.sha }}-${{ inputs.revision || '1' }}
       SWIFT_VERSION: "6.3.3"
       SWIFTLY_VERSION: "1.2.0"
       SWIFTLY_SHA256: 0b26b568811404374c7d7f07276b6aad4145db5d1893a45f307de6a94ca8d9c3
       SWIFTLY_HOME_DIR: /opt/swiftly
       SWIFTLY_BIN_DIR: /opt/swiftly/bin
       SWIFTLY_TOOLCHAINS_DIR: /opt/swiftly/toolchains
-      # Keep these equal to simflow's SWIFT_SDK_ID and *_LINUX_X86_64 lines: its build-wasm.sh refuses another SDK's bundle.
-      SDK_ID: swift-6.3.3-RELEASE_wasm-objc
+      # Keep these equal to simflow's *_LINUX_X86_64 lines: its build-wasm.sh refuses another SDK's bundle.
       SDK_URL: https://github.com/ColdCoreServices/swiftui-web/releases/download/objc-sdk-linux-0.1.8-1/swift-6.3.3-RELEASE_wasm-objc.artifactbundle.tar.gz
       SDK_SHA256: d8ce69e5b645b79b0badaae9e269d3b4415e4864494889c86f0cc9aa17b16f31
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
+      - name: Sign this job's GitHub clones (GitHub at times turns anonymous ones away)
+        run: scripts/ci-git-auth.sh
+        env: { GH_TOKEN: "${{ github.token }}" }
       - name: Debian's packages, Swift 6.3.3 and the Objective-C SDK
         run: scripts/wasm-frameworks/deps.sh
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -44,6 +50,27 @@ jobs:
         run: |
           . "$SWIFTLY_HOME_DIR/env.sh"
           scripts/wasm-frameworks/build.sh "$SDK_ID" "$SDK_SHA256" "$RUNNER_TEMP/wasm-frameworks"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-frameworks
+          path: |
+            ${{ runner.temp }}/wasm-frameworks/swiftui-web-wasm.tar.gz
+            ${{ runner.temp }}/wasm-frameworks/swiftui-web-wasm.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-frameworks
+          path: ${{ runner.temp }}/wasm-frameworks
       - name: The release
         run: scripts/wasm-frameworks/release.sh "$RUNNER_TEMP/wasm-frameworks"
         env: { GH_TOKEN: "${{ github.token }}" }

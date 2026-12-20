@@ -5,6 +5,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${SWIFT_VERSION:?}" "${SWIFTLY_VERSION:?}" "${SWIFTLY_SHA256:?}" "${SWIFTLY_HOME_DIR:?}" "${SDK_URL:?}" "${SDK_SHA256:?}"
 : "${RELEASE_TAG:?}" "${GITHUB_REPOSITORY:?}" "${GH_TOKEN:?}"
+[[ "$RELEASE_TAG" =~ ^wasm-frameworks-[0-9a-f]{40}-[0-9]+$ ]] ||
+  { echo "wasm-frameworks: the revision must be a number; RELEASE_TAG is '$RELEASE_TAG'" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 "$here/../apt-install.sh" --no-install-recommends ca-certificates curl git gnupg gh python3 tzdata
 # Do not move this check after the build: release.sh never replaces a published release, so the build would be wasted.
@@ -23,5 +25,13 @@ set +u
 . "$SWIFTLY_HOME_DIR/env.sh"
 set -u
 swiftly install "$SWIFT_VERSION" --use --assume-yes --post-install-file "$tmp/packages.sh"
-if [ -s "$tmp/packages.sh" ]; then bash "$tmp/packages.sh"; fi
+if [ -s "$tmp/packages.sh" ]; then
+  read -r -a missing < <(sed -n 's/^apt-get -y install //p' "$tmp/packages.sh")
+  if [ "${#missing[@]}" -eq 0 ]; then
+    echo "wasm-frameworks: swiftly's post-install file is not one apt-get install line:" >&2
+    cat "$tmp/packages.sh" >&2
+    exit 1
+  fi
+  "$here/../apt-install.sh" --no-install-recommends "${missing[@]}"
+fi
 "$here/../swift-retry-crash.sh" swift sdk install "$SDK_URL" --checksum "$SDK_SHA256"
