@@ -510,6 +510,8 @@ import Foundation
     /// `UIView.animate` started in `updateUIView` runs on the host's clock, advanced once per
     /// frame however many representables share the scene.
     @Test func animationsCrossTheSeam() {
+        // This test opens no window, but other tests' timers and animations left in the shared scene would run in its frames.
+        UIKitScene.shared.removeAllWindows()
         let model = AnimationModel()
         let first = ObservingView(), second = ObservingView()
         let r = iOSRuntime()
@@ -538,6 +540,7 @@ import Foundation
         #expect(model.fadesFinished == 0, "a one-second fade is still running after 0.6 s with two representables")
         _ = r.advanceFrame(elapsed: 0.6)
         #expect(model.fadesFinished == 2)
+        #expect(!UIKitScene.shared.isAnimating)
         #expect(first.alpha == 0)
     }
 
@@ -545,6 +548,9 @@ import Foundation
     /// asked for a frame, and that frame keeps every measured size (each step used to measure the
     /// whole SwiftUI tree again).
     @Test func aHostedAnimationStepKeepsTheMeasuredSizes() {
+        // This test opens no window, but other tests' timers and animations left in the shared scene would run in its
+        // frames and could ask this runtime to measure again.
+        UIKitScene.shared.removeAllWindows()
         let model = AnimationModel()
         let first = ObservingView(), second = ObservingView()
         let r = iOSRuntime()
@@ -559,6 +565,7 @@ import Foundation
         #expect(r.lastLayoutComputes == 0, "\(r.lastLayoutReason)")
         _ = r.advanceFrame(elapsed: 1)
         #expect(model.fadesFinished == 2)
+        #expect(!UIKitScene.shared.isAnimating)
     }
 
     /// A view whose intrinsic size the app changes on its own.
