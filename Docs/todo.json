@@ -1158,6 +1158,19 @@
       ]
     },
     {
+      "id": "sw-geometry-safe-area",
+      "framework": "SwiftUI",
+      "area": "Layout",
+      "title": "GeometryProxy's size under a safe area",
+      "detail": "A GeometryReader under a safe area (a hosting controller's insets, a navigation bar, safeAreaInset) proposes its content the safe size but gives the proxy its whole frame (Runtime/PreferenceNodes.swift, GeometryReaderNode.layoutContents), so content centred in proxy.size lands as far down as the top inset: SwiftUI-2048 in simflow's web iPhone (data-safe-area 59,0,34,0) centres its board at 485 points, where centring in the 759-point safe area gives 438.5. The fix measures proxy.size and frame(in:) under each kind of safe area on the iOS simulator first, since goldens rest on the reader's frame.",
+      "kind": "approximate",
+      "priority": "soon",
+      "status": "planned",
+      "refs": [
+        "Docs/elements/Position.md"
+      ]
+    },
+    {
       "id": "pf-browser-sessions",
       "framework": "Platform",
       "area": "Browser",

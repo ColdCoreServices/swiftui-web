@@ -4,10 +4,10 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 
 | Framework | Open items | next | soon | later |
 |---|---|---|---|---|
-| SwiftUI | 1 | 1 | 0 | 0 |
+| SwiftUI | 2 | 1 | 1 | 0 |
 | UIKit | 1 | 0 | 0 | 1 |
 | Platform | 2 | 0 | 1 | 1 |
-| **All** | **4** | 1 | 1 | 2 |
+| **All** | **5** | 1 | 2 | 2 |
 
 ## Next (Phase 8, in order)
 
@@ -17,6 +17,11 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
   A Swift 6 app compiles against this package as against Apple's only if every protocol, initializer and modifier carries the same isolation: the protocols Apple marks `@MainActor @preconcurrency` (ToolbarContent, the style protocols, Commands, Gesture, TabContent, the representables, AccessibilityRotorContent, DropDelegate) and not the ones it leaves nonisolated (ListStyle, PickerStyle, TextFieldStyle, DynamicViewContent, ScrollTargetBehavior); view initializers `nonisolated` (1 595 of Apple's are; 627 of ours were isolated), action parameters `@preconcurrency @MainActor` where Apple's are. Done 2026-10-12 for the protocols and for Button and Label (Scrumdinger's `ToolbarButton` and its `Button(_:symbol:)` wrappers would not compile); the sweep over the remaining initializers and modifiers against the SDK's swiftinterface is open. Found by the 2048 port (2026-10-13): `withTransaction` and `withAnimation` are `@MainActor` here and nonisolated in Apple's (upstream 2048's nonisolated `@objc func newGame` calls `withTransaction`). ([0021-real-apps.md](Docs/decisions/0021-real-apps.md))
 
 ## Soon (the gap sweep)
+
+### SwiftUI
+
+- ☐ **GeometryProxy's size under a safe area** `sw-geometry-safe-area` · Layout · approximate  
+  A GeometryReader under a safe area (a hosting controller's insets, a navigation bar, safeAreaInset) proposes its content the safe size but gives the proxy its whole frame (Runtime/PreferenceNodes.swift, GeometryReaderNode.layoutContents), so content centred in proxy.size lands as far down as the top inset: SwiftUI-2048 in simflow's web iPhone (data-safe-area 59,0,34,0) centres its board at 485 points, where centring in the 759-point safe area gives 438.5. The fix measures proxy.size and frame(in:) under each kind of safe area on the iOS simulator first, since goldens rest on the reader's frame. ([Position.md](Docs/elements/Position.md))
 
 ### Platform
 
