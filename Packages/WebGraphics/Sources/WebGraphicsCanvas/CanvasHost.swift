@@ -1870,6 +1870,11 @@ public final class CanvasSceneHost {
             object.computes = .number(Double(self?.scene.lastLayoutComputes ?? 0))
             return .object(object)
         }
+        // The safe area the scene holds from `data-safe-area`, in the attribute's order.
+        let safeArea = JSClosure { [weak self] _ in
+            guard let insets = self?.scene.hostSafeArea else { return .undefined }
+            return [insets.top, insets.leading, insets.bottom, insets.trailing].map { Double($0) }.jsValue
+        }
         let pendingImages = JSClosure { [weak self] _ in self?.bridge.pendingImages!() ?? .number(0) }
         let animating = JSClosure { [weak self] _ in .boolean(self?.scene.isAnimating ?? false) }
         let semantics = JSClosure { [weak self] _ in
@@ -1951,7 +1956,8 @@ public final class CanvasSceneHost {
             object.shares = .object(shares)
             return .object(object)
         }
-        closures += [frames, displayList, frameCount, frameMillis, framePhases, pendingImages, animating, semantics, foundation, drag, dragging, bench, layoutProfile]
+        closures += [frames, displayList, frameCount, frameMillis, framePhases, safeArea, pendingImages, animating, semantics, foundation, drag, dragging, bench, layoutProfile]
+        debug.safeArea = .object(safeArea)
         debug.layoutProfile = .object(layoutProfile)
         debug.bench = .object(bench)
         debug.drag = .object(drag)

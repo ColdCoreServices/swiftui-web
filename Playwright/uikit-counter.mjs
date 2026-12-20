@@ -1,7 +1,8 @@
 // Smoke test for Examples/UIKitCounter (UIKitWeb, decision 0014) in a headless browser: the
 // first frame paints "Count: 0", clicking the "+" button through the accessibility overlay
-// repaints "Count: 1", keyboard activation of "−" through the overlay brings it back, and a
-// screenshot is saved.
+// repaints "Count: 1", keyboard activation of "−" through the overlay brings it back, a
+// `data-safe-area` set on #app after launch reaches the scene and paints a frame, its removal
+// clears it, and a screenshot is saved.
 //   node uikit-counter.mjs http://127.0.0.1:8765/index.html [--browser chromium|webkit|firefox] [--shot out.png]
 import { chromium, webkit, firefox } from 'playwright';
 const args = process.argv.slice(2);
@@ -43,7 +44,19 @@ if (!afterKey.includes('Count: 0')) problems.push('after keyboard expected "Coun
 
 const roles = await page.evaluate(() => window.__swiftuiwebDebug.semantics().map(n => n.role + ':' + n.label));
 if (roles.join(',') !== 'text:Count: 0,button:−,button:+') problems.push('semantics: ' + JSON.stringify(roles));
+
+const safeArea = async () => JSON.stringify(await page.evaluate(() => window.__swiftuiwebDebug.safeArea()));
+const settles = async (expected) => { let v = await safeArea(); for (let i = 0; i < 20 && v !== expected; i++) { await page.waitForTimeout(100); v = await safeArea(); } return v; };
+if (await safeArea() !== '[0,0,0,0]') problems.push('safe area before data-safe-area: ' + await safeArea());
+const framesBefore = await page.evaluate(() => window.__swiftuiwebDebug.frameCount());
+await page.evaluate(() => { document.getElementById('app').dataset.safeArea = '59,0,34,0'; });
+const changed = await settles('[59,0,34,0]');
+if (changed !== '[59,0,34,0]') problems.push('safe area after data-safe-area="59,0,34,0": ' + changed);
+if (await page.evaluate(() => window.__swiftuiwebDebug.frameCount()) <= framesBefore) problems.push('no frame after the safe area changed');
+await page.evaluate(() => { document.getElementById('app').removeAttribute('data-safe-area'); });
+const cleared = await settles('[0,0,0,0]');
+if (cleared !== '[0,0,0,0]') problems.push('safe area after removing data-safe-area: ' + cleared);
 if (shot) await page.screenshot({ path: shot });
 await browser.close();
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
-console.log('uikit counter OK: ' + initial.join(' | ') + ' → Count: 1 → Count: 0');
+console.log('uikit counter OK: ' + initial.join(' | ') + ' → Count: 1 → Count: 0; safe area ' + changed + ' → ' + cleared);
