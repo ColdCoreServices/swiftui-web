@@ -13,6 +13,13 @@ extension Runtime: HostedScene {
         set { scheduler.onNeedsFlush = newValue }
     }
 
+    /// The strips a device frame covers (`#app`'s `data-safe-area`): the root view lays out
+    /// inside them, as inside a hosting controller's safe area.
+    public var hostSafeArea: EdgeInsets {
+        get { safeAreaInsets }
+        set { safeAreaInsets = newValue }
+    }
+
     /// Advances scroll momentum and the animation clock before a frame.
     public func advanceFrame(elapsed: Double) -> Bool {
         var animating = advanceScrollAnimations(elapsed: elapsed)

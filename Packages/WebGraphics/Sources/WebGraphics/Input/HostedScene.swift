@@ -362,11 +362,6 @@ extension HostedScene {
         get { nil }
         set {}
     }
-    /// Scenes without a safe area ignore the setting.
-    public var hostSafeArea: EdgeInsets {
-        get { EdgeInsets() }
-        set {}
-    }
     public var hostDisplayScale: CGFloat {
         get { 2 }
         set {}

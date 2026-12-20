@@ -69,7 +69,6 @@ public final class UIKitHostedTree {
         didSet {
             guard safeAreaInsets != oldValue else { return }
             for view in window.subviews { view.safeAreaDidChange() }
-            rootViewController?.viewSafeAreaInsetsDidChange()
             UIKitScene.shared.setNeedsFrame()
         }
     }
@@ -348,9 +347,11 @@ public final class UIKitHostedTree {
 }
 
 extension UIView {
-    /// The safe area over this subtree changed: every view hears it and lays out again.
+    /// The safe area over this subtree changed: every view, and the controller of every
+    /// controller's view, hears it and lays out again.
     func safeAreaDidChange() {
         safeAreaInsetsDidChange()
+        owningViewController?.viewSafeAreaInsetsDidChange()
         setNeedsLayout()
         for subview in subviews { subview.safeAreaDidChange() }
     }

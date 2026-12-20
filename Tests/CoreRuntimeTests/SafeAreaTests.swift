@@ -45,6 +45,22 @@ private struct InsetFlashing: View {
         #expect(ignoring.probeFrames["none"]?.width == 1)
     }
 
+    /// A device frame's strips (`#app`'s `data-safe-area`, through `hostSafeArea`) hold the root view inside them,
+    /// and a later change lays it out again; a view ignoring the safe area still fills the window.
+    @Test func theHostSafeAreaHoldsTheRootView() {
+        let size = CGSize(width: 393, height: 852)
+        let r = runtime(ZStack {
+            Color.blue._probe("background").ignoresSafeArea()
+            Color.red._probe("content")
+        }, size: size)
+        #expect(r.probeFrames["content"] == CGRect(origin: .zero, size: size))
+        r.hostSafeArea = EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0)
+        r.layout(in: size)
+        #expect(r.hostSafeArea == EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0))
+        #expect(r.probeFrames["content"] == CGRect(x: 0, y: 59, width: 393, height: 759))
+        #expect(r.probeFrames["background"] == CGRect(origin: .zero, size: size))
+    }
+
     @Test func insetsApplyPerListElement() {
         let r = runtime(VStack(spacing: 0) {
             ForEach(["a", "b", "c"], id: \.self) { Color.green.frame(height: 20)._probe($0) }
