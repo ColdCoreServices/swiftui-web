@@ -237,8 +237,9 @@ extension UIApplication {
     public var openSessions: Set<UISceneSession> { [UIKitScene.shared.windowScene.session] }
     public var supportsMultipleScenes: Bool { false }
 
-    /// The scene delegate class the app's scene manifest would name: set it before launch (in
-    /// `main` or the app delegate's `willFinishLaunching`); the launch connects the scene to it.
+    /// The scene delegate class the app's scene manifest would name: the launch connects the scene
+    /// to it. Set in `main`, before launch, it also keeps the main storyboard from making a window;
+    /// set later (the app delegate's `willFinishLaunching`), the scene still connects.
     public var sceneDelegateType: (any UISceneDelegate.Type)? {
         get { UIKitScene.shared.sceneDelegateType }
         set { UIKitScene.shared.sceneDelegateType = newValue }
@@ -288,12 +289,13 @@ extension UIKitScene {
     }
 
     /// The Info.plist's `UIMainStoryboardFile`, as UIKit loads it before the launch callbacks:
-    /// its initial controller as the root of a window of the screen's bounds, which becomes the
-    /// delegate's window. An app with a scene delegate gets its window from the scene instead.
+    /// its initial controller as the root of the delegate's window, or of a new window of the
+    /// screen's bounds when the delegate has none. An app whose `sceneDelegateType` is set before
+    /// launch gets its window from the scene instead; one named later gets this window too.
     private func loadMainStoryboard(into delegate: any UIApplicationDelegate) {
         guard sceneDelegateType == nil, let name = assetCatalog.infoPlist["UIMainStoryboardFile"],
               let controller = UIStoryboard(name: name, bundle: nil).instantiateInitialViewController() else { return }
-        let window = UIWindow(frame: UIScreen.main.bounds)
+        let window = delegate.window ?? UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = controller
         delegate.window = window
     }

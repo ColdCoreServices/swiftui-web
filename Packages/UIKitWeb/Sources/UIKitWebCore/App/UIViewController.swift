@@ -24,8 +24,9 @@ open class UIViewController: UIResponder, UITraitEnvironment, UITraitChangeObser
     }
     #endif
 
-    /// A controller from an archive. The web has no storyboards, so it is a controller with no
-    /// nib, as `init(nibName: nil, bundle: nil)` makes. UIKit's own subclasses return nil here.
+    /// A controller from an archive: a storyboard scene's custom controller class is made this way
+    /// (App/StoryboardBuilder.swift), and gets a controller with no nib, as
+    /// `init(nibName: nil, bundle: nil)` makes. UIKit's own subclasses return nil here.
     public required init?(coder: NSCoder) {
         super.init()
     }

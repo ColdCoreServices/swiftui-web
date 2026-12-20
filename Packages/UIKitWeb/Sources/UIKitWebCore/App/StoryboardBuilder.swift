@@ -91,6 +91,7 @@ final class StoryboardBuilder {
         addControllerLayoutGuides(of: element, to: view)
         connectConstraints()
         connectActions()
+        for connections in element.children where connections.tag == "connections" { reportUnmade(connections.children) }
         // Each view hears awakeFromNib once the scene's views, constraints and actions are in place.
         for made in madeViews { made.sendAwakeFromNib() }
         madeViews = []
@@ -98,7 +99,7 @@ final class StoryboardBuilder {
     }
 
     private func makeView(_ element: InterfaceNode) -> UIView {
-        let view = instantiate(element)
+        let (view, standsIn) = instantiate(element)
         madeViews.append(view)
         if let id = element.attributes["id"] { objects[id] = view }
         apply(element, to: view)
@@ -111,6 +112,9 @@ final class StoryboardBuilder {
             case "connections":
                 if let control = view as? UIControl {
                     pendingActions += child.children.filter { $0.tag == "action" }.map { (control, $0) }
+                    reportUnmade(child.children.filter { $0.tag != "action" })
+                } else {
+                    reportUnmade(child.children)
                 }
             case "viewLayoutGuide":
                 guard let id = child.attributes["id"] else { break }
@@ -119,11 +123,24 @@ final class StoryboardBuilder {
                 case "margins": objects[id] = view.layoutMarginsGuide
                 default: report("UIStoryboard: layout guide \(child.attributes["key"] ?? "") is not built yet; its constraints are left out")
                 }
-            default:
+            case "rect", "color", "autoresizingMask", "state":
                 break
+            default:
+                // A stand-in's own children were never going to apply; its element is reported already.
+                if !standsIn { report("UIStoryboard: \(child.tag) is not applied yet") }
             }
         }
         return view
+    }
+
+    private func reportUnmade(_ connections: [InterfaceNode]) {
+        for connection in connections {
+            switch connection.tag {
+            case "outlet", "outletCollection": report("UIStoryboard: outlets are not connected yet")
+            case "segue": report("UIStoryboard: segues are not built yet")
+            default: report("UIStoryboard: \(connection.tag) connections are not made yet")
+            }
+        }
     }
 
     /// The controller's top and bottom layout guides (Xcode 8 and earlier): the top one spans the
@@ -146,7 +163,7 @@ final class StoryboardBuilder {
         }
     }
 
-    private func instantiate(_ element: InterfaceNode) -> UIView {
+    private func instantiate(_ element: InterfaceNode) -> (UIView, standsIn: Bool) {
         let frame = Self.rect(element, key: "frame") ?? .zero
         let buttonType = Self.buttonTypes[element.attributes["buttonType"] ?? "custom"] ?? .custom
         if let className = element.attributes["customClass"] {
@@ -154,7 +171,7 @@ final class StoryboardBuilder {
                 let coder = StoryboardCoder(integers: element.tag == "button" ? ["UIButtonType": buttonType.rawValue] : [:])
                 if let view = type.init(coder: coder) {
                     view.frame = frame
-                    return view
+                    return (view, false)
                 }
                 report("UIStoryboard: \(className) made no view with init(coder:); a plain \(element.tag) stands in")
             } else {
@@ -163,14 +180,14 @@ final class StoryboardBuilder {
         }
         switch element.tag {
         case "view":
-            return UIView(frame: frame)
+            return (UIView(frame: frame), false)
         case "button":
             let button = UIButton(type: buttonType)
             button.frame = frame
-            return button
+            return (button, false)
         default:
             report("UIStoryboard: \(element.tag) is not built yet; an empty view stands in")
-            return UIView(frame: frame)
+            return (UIView(frame: frame), true)
         }
     }
 
@@ -200,8 +217,10 @@ final class StoryboardBuilder {
 
     private func apply(_ element: InterfaceNode, to button: UIButton, for state: UIControl.State) {
         if let title = element.attributes["title"] { button.setTitle(title, for: state) }
-        if let image = element.attributes["image"] { button.setImage(UIImage(named: image), for: state) }
-        if let image = element.attributes["backgroundImage"] { button.setBackgroundImage(UIImage(named: image), for: state) }
+        // `catalog="system"` names an SF Symbol, which the asset catalog does not hold.
+        let image: (String) -> UIImage? = element.attributes["catalog"] == "system" ? { UIImage(systemName: $0) } : { UIImage(named: $0) }
+        if let name = element.attributes["image"] { button.setImage(image(name), for: state) }
+        if let name = element.attributes["backgroundImage"] { button.setBackgroundImage(image(name), for: state) }
         for child in element.children where child.tag == "color" && child.attributes["key"] == "titleColor" {
             button.setTitleColor(color(child), for: state)
         }
@@ -210,6 +229,8 @@ final class StoryboardBuilder {
     private func connectConstraints() {
         for (holder, element) in pendingConstraints {
             let attributes = element.attributes
+            // Interface Builder's "Remove at build time": iOS never has the constraint at run time.
+            guard attributes["placeholder"] != "YES" else { continue }
             guard let firstAttribute = Self.layoutAttributes[attributes["firstAttribute"] ?? ""] else { continue }
             let first: AnyObject? = attributes["firstItem"].map { objects[$0] } ?? holder
             let second: AnyObject? = attributes["secondItem"].flatMap { objects[$0] }
@@ -269,7 +290,9 @@ final class StoryboardBuilder {
         }
         if let name = attributes["systemColor"] ?? attributes["cocoaTouchSystemColor"] {
             if let system = Self.systemColors[name] { return system }
-            return systemColorResource(name).flatMap(color)
+            if let resource = systemColorResource(name).flatMap(color) { return resource }
+            report("UIStoryboard: colour \(name) is not known; it is left out")
+            return nil
         }
         if let name = attributes["name"] { return UIColor(named: name) }
         return nil
@@ -357,5 +380,8 @@ final class StoryboardBuilder {
         "systemFillColor": .systemFill, "secondarySystemFillColor": .secondarySystemFill,
         "tertiarySystemFillColor": .tertiarySystemFill, "quaternarySystemFillColor": .quaternarySystemFill,
         "tintColor": .tintColor,
+        // The cocoaTouchSystemColor names of storyboards written before Xcode 11.
+        "darkTextColor": UIColor(white: 0, alpha: 1), "lightTextColor": UIColor(white: 1, alpha: 0.6),
+        "groupTableViewBackgroundColor": .systemGroupedBackground,
     ]
 }

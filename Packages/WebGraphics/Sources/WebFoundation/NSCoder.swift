@@ -1,7 +1,8 @@
 // NSCoder on wasm: the type UIKit's `required init?(coder:)` names. Apps subclass a view or a
 // controller and write that initializer because UIKit requires it, nearly always with a
-// `fatalError` or a call to `super.init(coder:)`; the web has no storyboards or nibs, so no
-// coder from one ever reaches it. This base class holds nothing: every decode finds no value,
+// `fatalError` or a call to `super.init(coder:)`. A storyboard scene's builder passes its own
+// coder (UIKit's StoryboardCoder, which holds only a button's type); no other archive reaches
+// it. This base class holds nothing: every decode finds no value,
 // as an empty archive would give, and encoding is accepted and dropped. NSKeyedArchiver and
 // NSKeyedUnarchiver (WebFoundationFormats' NSKeyedArchiver.swift) are the coders that hold values.
 #if os(WASI)

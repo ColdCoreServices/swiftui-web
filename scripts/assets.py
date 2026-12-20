@@ -25,6 +25,7 @@ ignored by the runtime), data sets, app icons. Each is reported on stderr."""
 import argparse, base64, json, plistlib, re, shutil, struct, subprocess, sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 SKIPPED_DIRS = {".build", "node_modules", ".git", ".swiftpm"}
 IDIOMS = {"universal", "mac", "iphone", "ipad", "tv", "watch", "car", "vision"}
@@ -396,27 +397,56 @@ def xml_tree(element):
     return node
 
 
-def find_interfaces(source, suffix):
+def find_interfaces(source, suffix, home=None):
+    """The iOS Interface Builder documents under `source` by name. Another platform's document (a macOS
+    target beside the app) is left out; of two with one name, the one whose path shares more folders with
+    `home` (the folder of the app's Info.plist) wins, else the first in path order. Each one left out is
+    reported."""
     if source.is_file(): return {}
-    found = {}
+    def shared(path):
+        if home is None: return 0
+        count = 0
+        for mine, theirs in zip(path.parent.parts, home.parts):
+            if mine != theirs: break
+            count += 1
+        return count
+    found, paths = {}, {}
     for path in sorted(source.rglob("*" + suffix)):
         if any(part in SKIPPED_DIRS for part in path.relative_to(source).parts): continue
         try:
-            found[path.stem] = xml_tree(ElementTree.parse(path).getroot())
+            root = ElementTree.parse(path).getroot()
         except ElementTree.ParseError as error:
-            warn(f"{path.relative_to(source)}: not read, {error}")
+            warn(f"{path.relative_to(source)}: not read, {error}"); continue
+        runtime = root.attrib.get("targetRuntime", "")
+        if not runtime.startswith("iOS."):
+            warn(f"{path.relative_to(source)}: left out, its target runtime is {runtime or 'not named'}"); continue
+        kept = paths.get(path.stem)
+        if kept is not None:
+            replaces = shared(path) > shared(kept)
+            dropped, winner = (kept, path) if replaces else (path, kept)
+            warn(f"{dropped.relative_to(source)}: left out, {winner.relative_to(source)} has the same name")
+            if not replaces: continue
+        found[path.stem] = xml_tree(root)
+        paths[path.stem] = path
     return found
 
 
 def info_plist(source):
-    if source.is_file(): return {}
+    """The app's Info.plist: the first in path order that reads as a dictionary, as (its folder, its string
+    values without build-setting references), or (None, {}). A plist that does not read is reported and passed."""
+    if source.is_file(): return None, {}
     for path in sorted(source.rglob("Info.plist")):
         if any(part in SKIPPED_DIRS for part in path.relative_to(source).parts): continue
-        with path.open("rb") as handle:
-            values = plistlib.load(handle)
-        return {key: value for key, value in sorted(values.items())
-                if isinstance(value, str) and "$(" not in value and "${" not in value}
-    return {}
+        try:
+            with path.open("rb") as handle:
+                values = plistlib.load(handle)
+        except (plistlib.InvalidFileException, ExpatError, ValueError, OSError) as error:
+            warn(f"{path.relative_to(source)}: not read, {error}"); continue
+        if not isinstance(values, dict):
+            warn(f"{path.relative_to(source)}: not read, its root is not a dictionary"); continue
+        return path.parent, {key: value for key, value in sorted(values.items())
+                             if isinstance(value, str) and "$(" not in value and "${" not in value}
+    return None, {}
 
 
 def app_icon(catalogs):
@@ -482,13 +512,14 @@ def main():
         metrics["file"] = ("Fonts/" + path.name) if out else relative.as_posix()
         fonts[metrics["postScriptName"]] = metrics
     localizations = find_localizations(source)
+    home, plist = info_plist(source)
     manifest = {"version": 1, "catalogs": [p.name for p in catalogs],
                 "images": dict(sorted(catalog.images.items())), "colors": dict(sorted(catalog.colors.items())),
                 "data": dict(sorted(catalog.data.items())),
                 "fonts": dict(sorted(fonts.items())),
                 "localizations": localizations["languages"], "sourceLanguage": localizations["source"],
-                "storyboards": find_interfaces(source, ".storyboard"), "nibs": find_interfaces(source, ".xib"),
-                "infoPlist": info_plist(source)}
+                "storyboards": find_interfaces(source, ".storyboard", home),
+                "nibs": find_interfaces(source, ".xib", home), "infoPlist": plist}
     text = json.dumps(manifest, indent=2, sort_keys=True)
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)

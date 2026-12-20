@@ -1,6 +1,7 @@
 // `init?(coder:)` (pf-nscoder): UIKit requires it of every view and controller subclass with an
-// initializer of its own, so apps write it, usually calling `super.init(coder:)`. The web has
-// no storyboards or nibs, so no archive ever reaches it; it still has to compile and behave.
+// initializer of its own, so apps write it, usually calling `super.init(coder:)`. A storyboard
+// scene's builder makes custom classes through it with its own coder (StoryboardTests); any
+// other coder holds nothing, and the initializer still has to compile and behave.
 import Testing
 import UIKit
 @testable import UIKitWebCore
@@ -49,7 +50,7 @@ import UIKit
         #expect(DetailController(item: "live").item == "live")
     }
 
-    /// UIKit's own classes are built only from an archive this way, and there is none.
+    /// UIKit's own classes are built only from an archive this way, and a plain coder holds none.
     @Test func uikitClassesHaveNoArchive() {
         #expect(UILabel(coder: NSCoder()) == nil)
         #expect(UIButton(coder: NSCoder()) == nil)

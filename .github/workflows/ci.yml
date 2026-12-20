@@ -142,8 +142,8 @@ jobs:
       - name: Sign this job's GitHub clones (GitHub at times turns anonymous ones away)
         run: scripts/ci-git-auth.sh
         env: { GH_TOKEN: "${{ github.token }}" }
-      - name: Linux libraries (the Cairo painter, the GTK4 and WebKitGTK hosts; pf-linux)
-        run: scripts/apt-install.sh pkg-config libcairo2-dev libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Linux libraries (the Cairo painter, the GTK4 and WebKitGTK hosts; pf-linux) and python3 (UIKitWeb's storyboard and app icon tests run scripts/assets.py)
+        run: scripts/apt-install.sh python3 pkg-config libcairo2-dev libgtk-4-dev libwebkitgtk-6.0-dev
       - name: Resolve packages (a SwiftPM crash in URLSession teardown is tried again, issue 721)
         run: |
           scripts/swift-retry-crash.sh swift package resolve --scratch-path .build/native
