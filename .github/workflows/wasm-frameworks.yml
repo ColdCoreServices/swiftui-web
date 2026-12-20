@@ -47,6 +47,9 @@ jobs:
         run: scripts/wasm-frameworks/deps.sh
         env: { GH_TOKEN: "${{ github.token }}" }
       - name: The bundle
+        # Keep bash: a container job's default shell is sh, which is dash on Debian, and swiftly's env.sh uses bash's
+        # ${PATH//...}, so dash stops at its line 6.
+        shell: bash
         run: |
           . "$SWIFTLY_HOME_DIR/env.sh"
           scripts/wasm-frameworks/build.sh "$SDK_ID" "$SDK_SHA256" "$RUNNER_TEMP/wasm-frameworks"
