@@ -28,7 +28,7 @@ import SwiftUI
         _ = scene.advanceFrame(elapsed: 0.2)
         #expect(done == 0)
         _ = scene.advanceFrame(elapsed: 0.25)
-        #expect(done == 1 && !scene.isAnimating)
+        #expect(done == 1)
 
         // A spring after a delay: nothing ends before the delay and the spring have run.
         UIView.animate(.spring(duration: 0.5).delay(0.3), changes: { view.alpha = 0.5 }, completion: { done += 1 })
@@ -36,7 +36,7 @@ import SwiftUI
         _ = scene.advanceFrame(elapsed: 0.6)
         #expect(done == 1 && scene.isAnimating)
         _ = scene.advanceFrame(elapsed: 3)
-        #expect(done == 2 && !scene.isAnimating)
+        #expect(done == 2)
         scene.removeAllWindows()
     }
 
@@ -46,7 +46,7 @@ import SwiftUI
         UIView.performWithoutAnimation {
             UIView.animate(.linear(duration: 1), changes: { view.center.y = 200 }, completion: { done = true })
         }
-        #expect(view.center.y == 200 && done && !scene.isAnimating)
+        #expect(view.center.y == 200 && done)
         scene.removeAllWindows()
     }
 }

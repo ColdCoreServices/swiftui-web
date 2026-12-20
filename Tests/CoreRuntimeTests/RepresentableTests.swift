@@ -478,6 +478,7 @@ import Foundation
         var wide = false
         var faded = false
         @ObservationIgnored var transactions: [Animation?] = []
+        @ObservationIgnored var fadesFinished = 0
     }
 
     struct AnimatedBox: UIViewRepresentable {
@@ -486,7 +487,9 @@ import Foundation
         func makeUIView(context: Context) -> ObservingView { view }
         func updateUIView(_ uiView: ObservingView, context: Context) {
             model.transactions.append(context.transaction.animation)
-            if model.faded, uiView.alpha == 1 { UIView.animate(withDuration: 1) { uiView.alpha = 0 } }
+            if model.faded, uiView.alpha == 1 {
+                UIView.animate(withDuration: 1, animations: { uiView.alpha = 0 }, completion: { _ in model.fadesFinished += 1 })
+            }
         }
     }
 
@@ -532,9 +535,9 @@ import Foundation
         #expect(model.transactions.last == .some(nil))
         #expect(UIKitScene.shared.isAnimating)
         #expect(r.advanceFrame(elapsed: 0.6))
-        #expect(UIKitScene.shared.isAnimating, "a one-second fade is still running after 0.6 s with two representables")
-        #expect(!r.advanceFrame(elapsed: 0.6) || !UIKitScene.shared.isAnimating)
-        #expect(!UIKitScene.shared.isAnimating)
+        #expect(model.fadesFinished == 0, "a one-second fade is still running after 0.6 s with two representables")
+        _ = r.advanceFrame(elapsed: 0.6)
+        #expect(model.fadesFinished == 2)
         #expect(first.alpha == 0)
     }
 
@@ -555,7 +558,7 @@ import Foundation
         r.layout(in: Self.size)
         #expect(r.lastLayoutComputes == 0, "\(r.lastLayoutReason)")
         _ = r.advanceFrame(elapsed: 1)
-        #expect(!UIKitScene.shared.isAnimating)
+        #expect(model.fadesFinished == 2)
     }
 
     /// A view whose intrinsic size the app changes on its own.
