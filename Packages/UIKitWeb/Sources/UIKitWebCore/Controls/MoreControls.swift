@@ -438,6 +438,13 @@ open class UIStepper: UIControl {
         if !isContinuous { sendActions(for: .valueChanged) }
     }
 
+    override func pressDidEndOutsideWindow() {
+        super.pressDidEndOutsideWindow()
+        repeatTimer?.cancel()
+        repeatTimer = nil
+        pressedDirection = nil
+    }
+
     override func drawContent(into list: inout DisplayList, context: PaintContext, style: UIUserInterfaceStyle) {
         let rect = context.absoluteRect(CGRect(origin: .zero, size: bounds.size))
         let dim = isEnabled ? 1.0 : 0.5
@@ -705,6 +712,12 @@ open class UIPageControl: UIControl {
         let target = location.x < bounds.midX ? currentPage - 1 : currentPage + 1
         let clamped = min(numberOfPages - 1, max(0, target))
         if clamped != currentPage { currentPage = clamped; sendActions(for: .valueChanged) }
+    }
+
+    override func pressDidEndOutsideWindow() {
+        super.pressDidEndOutsideWindow()
+        dragStart = nil
+        scrubbing = false
     }
 
     override func drawContent(into list: inout DisplayList, context: PaintContext, style: UIUserInterfaceStyle) {

@@ -648,6 +648,10 @@ open class UIView: UIResponder, UITraitEnvironment, UITraitChangeObservable {
     /// Whether points outside the bounds cannot hit descendants (scroll views clip).
     var clipsHitTesting: Bool { false }
 
+    /// The finger lifted after this view left its window: it gets no `touchesEnded`, so a control
+    /// stops its press here instead, with no action sent.
+    func pressDidEndOutsideWindow() {}
+
     /// The deepest descendant that should receive a touch at `point` (in this view's coordinates).
     open func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
