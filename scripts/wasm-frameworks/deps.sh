@@ -34,4 +34,7 @@ if [ -s "$tmp/packages.sh" ]; then
   fi
   "$here/../apt-install.sh" --no-install-recommends "${missing[@]}"
 fi
+# Do not call swift through swiftly's proxy: the proxy exits 1 when swift dies on a signal, and swift-retry-crash.sh
+# retries only on exit 139.
+PATH="$(swiftly use --print-location)/usr/bin:$PATH"
 "$here/../swift-retry-crash.sh" swift sdk install "$SDK_URL" --checksum "$SDK_SHA256"

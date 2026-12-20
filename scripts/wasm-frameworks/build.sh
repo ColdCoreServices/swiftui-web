@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # build.sh <sdk-id> <sdk-sha256> <out-dir>: compiles the products of products.txt for WebAssembly and writes
-# <out-dir>/swiftui-web-wasm.tar.gz with its .sha256. Run it with the Swift toolchain of .swift-version active.
+# <out-dir>/swiftui-web-wasm.tar.gz with its .sha256. Run it with swiftly on PATH and the toolchain of .swift-version
+# installed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -8,8 +9,11 @@ sdk="${1:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
 sdk_sha256="${2:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
 out="${3:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
 mkdir -p "$out" && out="$(cd "$out" && pwd)"
-# swiftly runs the toolchain that the working folder's .swift-version names, so every swift call starts from the root.
+# swiftly picks the toolchain that the working folder's .swift-version names, so ask it from the root.
 cd "$root"
+# Do not call swift through swiftly's proxy: the proxy exits 1 when swift dies on a signal, and swift-retry-crash.sh
+# retries only on exit 139.
+PATH="$(swiftly use --print-location)/usr/bin:$PATH"
 # Keep these equal to simflow's packages/ios-runtime/build-wasm.sh: it refuses a bundle built with other flags.
 flags=(-c release -Xswiftc -Osize -Xswiftc -Xfrontend -Xswiftc -internalize-at-link)
 rm -rf "$out/stub" && mkdir -p "$out/stub"
