@@ -93,9 +93,10 @@ open class UIWindow: UIView {
         if rootViewController !== controller { replacedWhileAppearing.append(controller) }
     }
 
-    /// Roots that made another controller the root from their own `viewWillAppear`: iOS keeps
-    /// their view in the window and still sends them `viewDidAppear` (measured with simflow's
-    /// ControlsApp), which the walk from the current root would never reach.
+    /// Roots set on a window already in the scene that made another controller the root from
+    /// their own `viewWillAppear`: iOS keeps their view in the window and still sends them
+    /// `viewDidAppear` (measured with simflow's ControlsApp), which the walk from the current root
+    /// would never reach. A root set before the window joins the scene is not measured.
     private var replacedWhileAppearing: [UIViewController] = []
 
     /// Called by the scene when the window joins it: the root controller appears.
@@ -107,14 +108,20 @@ open class UIWindow: UIView {
 
     /// After the first layout of a joined window, controllers that were about to appear did.
     func completePendingAppearances() {
-        var controller = rootViewController
+        completeAppearances(from: rootViewController)
+        // A replaced root stays one of the window's roots while its view is here and it has no
+        // parent, so what it presents appears too; once a container adopts it, the container's
+        // own appearance completes it, and a second walk here would send viewDidAppear twice.
+        replacedWhileAppearing.removeAll { $0.parent != nil || $0.viewIfLoaded?.window !== self }
+        for controller in replacedWhileAppearing { completeAppearances(from: controller) }
+    }
+
+    private func completeAppearances(from root: UIViewController?) {
+        var controller = root
         while let current = controller {
             current.completeAppearanceIfPending()
             controller = current.presentedViewController
         }
-        let replaced = replacedWhileAppearing
-        replacedWhileAppearing = []
-        for controller in replaced where controller.viewIfLoaded?.window === self { controller.completeAppearanceIfPending() }
     }
 
     public struct Level: Hashable, Sendable, RawRepresentable, Comparable {

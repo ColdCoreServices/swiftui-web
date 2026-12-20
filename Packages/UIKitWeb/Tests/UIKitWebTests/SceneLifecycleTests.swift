@@ -225,30 +225,68 @@ final class TestSceneDelegate: UIResponder, UIWindowSceneDelegate {
     final class ForwardingRoot: AppearanceRecorder {
         let successor = AppearanceRecorder()
         weak var target: UIWindow?
+        var wrapsItselfInANavigationController = false
+        var presentsOnAppearing: UIViewController?
+        private var forwarded = false
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            target?.rootViewController = successor
+            guard !forwarded else { return }
+            forwarded = true
+            target?.rootViewController = wrapsItselfInANavigationController ? UINavigationController(rootViewController: self) : successor
         }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if let presented = presentsOnAppearing { present(presented, animated: false) }
+        }
+    }
+
+    private func visibleWindow() -> UIWindow {
+        let scene = UIKitScene.shared
+        scene.removeAllWindows()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        scene.layout(in: CGSize(width: 320, height: 480))
+        return window
     }
 
     /// Measured on iOS with simflow's ControlsApp: a root controller that makes another the
     /// window's root from its own `viewWillAppear` still gets `viewDidAppear`, and so does the new root.
     @Test func aRootThatForwardsAsItAppearsStillFinishesAppearing() {
         let scene = UIKitScene.shared
-        scene.removeAllWindows()
         defer { scene.removeAllWindows() }
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-        window.rootViewController = UIViewController()
-        window.makeKeyAndVisible()
-        scene.layout(in: CGSize(width: 320, height: 480))
-
+        let window = visibleWindow()
         let forwarding = ForwardingRoot()
         forwarding.target = window
         window.rootViewController = forwarding
         scene.layout(in: CGSize(width: 320, height: 480))
         #expect(window.rootViewController === forwarding.successor)
         #expect(forwarding.successor.events == ["will appear", "did appear"])
-        #expect(forwarding.events.contains("did appear"), "\(forwarding.events)")
+        #expect(forwarding.events == ["will appear", "did appear"])
+    }
+
+    /// What the replaced root presents from its `viewDidAppear` appears too, and a replaced root
+    /// that a navigation controller adopts appears once.
+    @Test func aRootThatForwardsKeepsItsAppearanceWalk() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let window = visibleWindow()
+        let presenting = ForwardingRoot()
+        let presented = AppearanceRecorder()
+        presenting.target = window
+        presenting.presentsOnAppearing = presented
+        window.rootViewController = presenting
+        scene.layout(in: CGSize(width: 320, height: 480))
+        #expect(presented.events == ["will appear", "did appear"])
+
+        let wrapped = ForwardingRoot()
+        wrapped.target = window
+        wrapped.wrapsItselfInANavigationController = true
+        window.rootViewController = wrapped
+        scene.layout(in: CGSize(width: 320, height: 480))
+        scene.layout(in: CGSize(width: 320, height: 480))
+        #expect(window.rootViewController is UINavigationController)
+        #expect(wrapped.events.filter { $0 == "did appear" }.count == 1, "\(wrapped.events)")
     }
 
     @Test func lifecycleNotificationNamesReadOffTheMainActor() {
