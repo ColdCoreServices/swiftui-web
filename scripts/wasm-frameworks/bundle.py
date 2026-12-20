@@ -55,7 +55,7 @@ def swiftpm_json(package, *command):
                                      check=True, capture_output=True, text=True).stdout)
 
 
-def c_targets(stub_dir):
+def targets(stub_dir):
     packages, pending = set(), [swiftpm_json(stub_dir, "show-dependencies", "--format", "json")]
     while pending:
         node = pending.pop()
@@ -65,7 +65,9 @@ def c_targets(stub_dir):
     for package in sorted(packages):
         for target in swiftpm_json(package, "dump-package")["targets"]:
             directory = Path(package) / (target.get("path") or f"Sources/{target['name']}")
-            found[target["name"]] = directory / (target.get("publicHeadersPath") or "include")
+            dependencies = [next(iter(dependency.values()))[0] for dependency in target.get("dependencies", [])]
+            found[target["name"]] = {"directory": directory, "type": target["type"], "dependencies": dependencies,
+                                     "headers": directory / (target.get("publicHeadersPath") or "include")}
     return found
 
 
@@ -89,7 +91,7 @@ def pack(args):
     build = stub_dir / ".build" / TRIPLE / "release"
     bundle = out / "bundle"
     shutil.rmtree(bundle, ignore_errors=True)
-    for part in ("Modules", "lib", "include"):
+    for part in ("Modules", "objects", "include"):
         (bundle / part).mkdir(parents=True)
     objects, lines = {}, []
     for package, product in products(args.products):
@@ -103,18 +105,28 @@ def pack(args):
             if module not in modules:
                 modules.append(module)
         lines.append(" ".join([f"{package}/{product}", *modules]))
-    headers = c_targets(stub_dir)
-    archiver = shutil.which("llvm-ar") or sys.exit("bundle.py: no llvm-ar on PATH; activate the Swift toolchain first")
+    info = targets(stub_dir)
+    # Object files, not archives: simflow passes them to swiftc as inputs, which it links before the Swift runtime
+    # libraries as SwiftPM's own link of the fork does. An archive goes after -Xlinker, behind those libraries, and the
+    # linker then takes runtime members first: CounterApp grew 1.4%.
     for module, paths in sorted(objects.items()):
-        # q, not r: r replaces a member of the same file name, and two C files of one target may share a name.
-        subprocess.run([archiver, "qcs", str(bundle / "lib" / f"lib{module}.a"), *sorted(paths)], check=True)
+        for path in sorted(paths):
+            copy = bundle / "objects" / module / path.split(f"/release/{module}.build/", 1)[1]
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copy)
         swiftmodule = build / "Modules" / f"{module}.swiftmodule"
         if swiftmodule.is_file():
             shutil.copy2(swiftmodule, bundle / "Modules")
-        elif module in headers:
-            copy_c_module(module, headers[module], bundle / "include" / module)
+        elif module in info:
+            copy_c_module(module, info[module]["headers"], bundle / "include" / module)
         else:
             sys.exit(f"bundle.py: {module} has no {swiftmodule.name} and is no C target of the packages built")
+    # A system library target links nothing, so no link file list names it, but importing a module that depends on it
+    # needs its module map.
+    system = {name for module in objects if module in info for name in info[module]["dependencies"]
+              if name in info and info[name]["type"] == "system"}
+    for module in sorted(system):
+        shutil.copytree(info[module]["directory"], bundle / "include" / module)
     (bundle / "products.txt").write_text("\n".join(lines) + "\n")
     # actions/checkout in a container with no git downloads the tree without its .git folder.
     commit = os.environ.get("GITHUB_SHA") or subprocess.run(
