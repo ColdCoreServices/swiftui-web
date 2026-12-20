@@ -392,13 +392,14 @@ final class PresentationContainerView: UIView {
         default:
             dimming.backgroundColor = UIColor(white: 0, alpha: 0.2)
             let sheet = controller.sheetPresentationController
+            let largeTop = max(Self.sheetTop, safeAreaInsets.top)
             if sheet?.currentDetent?.identifier == .medium || sheet?.currentDetent?.resolver != nil {
                 // The medium detent (uikit/sheet/medium, a 500 pt window): a card 0.592 of the
                 // window tall ending a third of a point above the bottom, scaled by 0.971318
                 // about its centre (4.59 in from the sides and the bottom), every corner 39; a
-                // custom detent takes the height its resolver gives.
+                // custom detent takes the height its resolver gives, the large sheet's height its largest.
                 var height = (size.height * Self.mediumDetentHeightFraction).rounded()
-                if let resolver = sheet?.currentDetent?.resolver, let custom = resolver(size.height - Self.sheetTop) { height = custom }
+                if let resolver = sheet?.currentDetent?.resolver, let custom = resolver(size.height - largeTop) { height = custom }
                 let radius = sheet?.preferredCornerRadius ?? 39
                 content.transform = .identity
                 content.frame = CGRect(x: 0, y: size.height - height - Self.mediumDetentBottomGap, width: size.width, height: height)
@@ -412,8 +413,7 @@ final class PresentationContainerView: UIView {
                 // no status bar; uikit/sheet/page), or from the safe area's top when that is lower (iOS 26.5
                 // on an iPhone 16: 59 down, to the bottom), 38 pt top corners, over a 20 % dim.
                 content.transform = .identity
-                let top = max(Self.sheetTop, safeAreaInsets.top)
-                content.frame = CGRect(x: 0, y: top, width: size.width, height: top > Self.sheetTop ? size.height - top : size.height - 30)
+                content.frame = CGRect(x: 0, y: largeTop, width: size.width, height: largeTop > Self.sheetTop ? size.height - largeTop : size.height - 30)
                 content.layer.cornerRadius = sheet?.preferredCornerRadius ?? 38
                 content.layer.cornerCurve = .continuous
                 content.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]

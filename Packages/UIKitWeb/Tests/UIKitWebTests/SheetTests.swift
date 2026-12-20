@@ -47,6 +47,30 @@ import UIKit
         #expect(sheet.view.safeAreaInsets == UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0))
     }
 
+    /// A custom detent's `maximumDetentValue` is the large sheet's height under the same status bar (852 - 59), so a
+    /// full-height custom detent stays below it.
+    @Test func aCustomDetentsLargestHeightStopsAtTheSafeAreasTop() {
+        let scene = UIKitScene.shared
+        scene.removeAllWindows()
+        scene.configureScreen(size: CGSize(width: 393, height: 852), scale: 3)
+        scene.hostSafeArea = EdgeInsets(top: 59, leading: 0, bottom: 34, trailing: 0)
+        defer { scene.hostSafeArea = EdgeInsets() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        var maximum: CGFloat = 0
+        let sheet = UIViewController()
+        sheet.sheetPresentationController?.detents = [.custom { context in
+            maximum = context.maximumDetentValue
+            return context.maximumDetentValue
+        }]
+        root.present(sheet, animated: false)
+        scene.layout(in: CGSize(width: 393, height: 852))
+        #expect(maximum == 793)
+        #expect(sheet.view.convert(sheet.view.bounds, to: window).minY >= 59)
+    }
+
     @Test func presentationControllersFollowTheStyle() {
         let sheet = UIViewController()
         #expect(sheet.sheetPresentationController != nil && sheet.popoverPresentationController == nil)
