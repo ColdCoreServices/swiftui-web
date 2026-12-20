@@ -28,7 +28,7 @@ Generated from `Docs/todo.json` by `scripts/gen-progress.py`; edit the JSON, not
 ### UIKit
 
 - ☐ **Outlets, segues and nibs** `uk-nibs` · App · missing  
-  What a storyboard scene does not build yet: outlet connections (IBOutlet properties stay nil), segues, labels, table, collection, navigation and tab bar controllers from a storyboard, and nib loading (UINib.instantiate returns no objects, Bundle.loadNibNamed returns nil, init(nibName:bundle:) loads no view). The manifest already holds each .xib's tree. ([0014-uikitweb.md](Docs/decisions/0014-uikitweb.md))
+  What a storyboard scene does not build yet: outlet connections (IBOutlet properties stay nil), segues, labels, table, collection, navigation and tab bar controllers from a storyboard, custom subclasses of UIKit's other view classes (UILabel, UITableViewCell and the rest give nil from init(coder:), so a plain view stands in), user-defined runtime attributes, font descriptions, the scene manifest's UISceneStoryboardFile and a UIMainStoryboardFile set only as a build setting (only Info.plist files are read), and nib loading (UINib.instantiate returns no objects, Bundle.loadNibNamed returns nil, init(nibName:bundle:) loads no view). The manifest already holds each .xib's tree. ([0014-uikitweb.md](Docs/decisions/0014-uikitweb.md))
 
 ### Platform
 
