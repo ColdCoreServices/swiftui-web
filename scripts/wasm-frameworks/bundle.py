@@ -9,9 +9,9 @@ import sys
 import tarfile
 from pathlib import Path
 
-# The traits simflow's packages/ios-runtime/swift/Package.swift and Apps/Package.swift pass; a bundle with others
-# would hold different code from the source build simflow runs on a Mac.
-TRAITS = {"SwiftUIWeb": ["FoundationFormats", "DecimalFormatting"], "Shadows": ["DecimalFormatting"], "UIKitWeb": ["FoundationFormats"]}
+# simflow's packages/ios-runtime/swift/Package.swift reads this traits.json from its fork checkout too, so its source
+# build on a Mac and this bundle compile the same code. Do not copy the trait sets into either file.
+TRAITS = json.loads((Path(__file__).resolve().parent / "traits.json").read_text())
 PATHS = {"SwiftUIWeb": ".", "Shadows": "Packages/Shadows", "UIKitWeb": "Packages/UIKitWeb"}
 TRIPLE = "wasm32-unknown-wasip1"
 

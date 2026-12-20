@@ -1,0 +1,5 @@
+{
+  "SwiftUIWeb": ["FoundationFormats", "DecimalFormatting"],
+  "Shadows": ["DecimalFormatting"],
+  "UIKitWeb": ["FoundationFormats"]
+}

@@ -1,5 +1,7 @@
 # package product: each fork product the WebAssembly bundle carries, with every module it links.
 # simflow's packages/ios-runtime/swift/Package.swift links these; an app that links another product needs its line here.
+# The bundle carries no macro plugins: an app that uses #Preview, @Previewable, @Entry, @Animatable, @AnimatableIgnored or
+# JavaScriptKit's BridgeJS macros builds only from the fork's sources.
 SwiftUIWeb SwiftUI
 SwiftUIWeb SwiftUIWebCanvas
 Shadows Foundation
