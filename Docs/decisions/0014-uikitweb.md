@@ -448,3 +448,15 @@ a clean scratch build is the only trustworthy measurement, and the `os(WASI)` gu
   dark twin came out 10 wider than its morning light golden with the same fixed date: iOS 26
   sizes a date-only or time-only picker's hidden capsule for the current time (3 PM has one
   hour digit, 10 PM two). The fixture pins those pickers' widths so the goldens hold all day.
+
+## Later: a frame request reaches only the tree that changed (2026-12-20)
+The Phase 2 rule above sent every `setNeedsFrame` to every hosted tree. A host then measured its
+whole SwiftUI tree again for a change to a view in another tree, in a window of the scene, or in
+no window, and a waiting timer did it on every frame. A view or layer now asks through
+`UIKitScene.setNeedsFrame(for:)`, which tells only the tree whose window holds it, and the
+scene's own host as before. A timer that waits and an animation group that starts ask for a
+repaint, because they change no size; what their actions change asks for itself. Events with no
+view (the pointer, the keyboard, text input) still reach every tree. `HostedTreeTests` checks
+both sides. Found when `RepresentableTests.aHostedAnimationStepKeepsTheMeasuredSizes` failed in
+1 of 3 full runs. Probes showed that an animation elsewhere, a waiting timer and a view in a
+window of the scene each reach its tree the same way; which other test left one is not known.

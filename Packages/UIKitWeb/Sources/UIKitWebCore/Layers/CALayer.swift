@@ -537,14 +537,24 @@ open class CALayer: CALayerBase {
     /// Marks the layer's content as needing to be drawn again (the next frame repaints the tree).
     open func setNeedsDisplay() {
         needsDisplayCall = true
-        UIKitScene.shared.setNeedsFrame()
+        UIKitScene.shared.setNeedsFrame(for: owningView)
     }
 
     open func setNeedsDisplay(_ rect: CGRect) { setNeedsDisplay() }
 
     open func setNeedsLayout() {
         view?.setNeedsLayout()
-        UIKitScene.shared.setNeedsFrame()
+        UIKitScene.shared.setNeedsFrame(for: owningView)
+    }
+
+    /// The view whose layer tree holds this layer: its own view, else the nearest one above it.
+    var owningView: UIView? {
+        var layer: CALayer? = self
+        while let current = layer {
+            if let view = current.view { return view }
+            layer = current.superlayer
+        }
+        return nil
     }
 
     open func layoutIfNeeded() { view?.layoutIfNeeded() }
