@@ -315,8 +315,7 @@ extension UIKitScene {
 
     func add(_ group: UIViewAnimationGroup) {
         animationGroups.append(group)
-        // The layers' setters already asked their own tree for a frame; the group only needs frames to run.
-        setNeedsRepaint()
+        setNeedsFrame()
     }
 }
 

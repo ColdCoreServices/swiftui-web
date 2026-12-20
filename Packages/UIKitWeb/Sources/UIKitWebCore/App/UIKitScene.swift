@@ -361,14 +361,6 @@ public final class UIKitScene: HostedScene {
         requestHostFrame()
     }
 
-    /// Asks for a frame for a change to `view`: only the tree whose window holds it tells its host.
-    /// Telling every tree made each host measure its whole SwiftUI tree again for a view in another
-    /// tree, in a window of the scene, or in no window at all.
-    func setNeedsFrame(for view: UIView?) {
-        (view?.window as? HostedWindow)?.tree?.sceneNeedsFrame()
-        requestHostFrame()
-    }
-
     /// Asks for a frame that only paints again: presented values moved but no frame or size did,
     /// so the host of a tree hosted elsewhere keeps its measured sizes.
     func setNeedsRepaint() {
@@ -494,8 +486,7 @@ public final class UIKitScene: HostedScene {
     public func schedule(after seconds: Double, _ action: @escaping @MainActor () -> Void) -> Timer {
         let timer = Timer(remaining: seconds, action: action)
         timers.append(timer)
-        // A waiting timer only needs frames to count down; what its action changes asks for itself.
-        setNeedsRepaint()
+        setNeedsFrame()
         return timer
     }
 
@@ -507,7 +498,7 @@ public final class UIKitScene: HostedScene {
         let due = timers.filter { !$0.cancelled && $0.remaining <= 0 }
         timers.removeAll { $0.cancelled || $0.remaining <= 0 }
         for timer in due { timer.action() }
-        if !timers.isEmpty { setNeedsRepaint() }
+        if !timers.isEmpty { setNeedsFrame() }
     }
 
     // MARK: Touches

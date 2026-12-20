@@ -434,7 +434,7 @@ open class UIView: UIResponder, UITraitEnvironment, UITraitChangeObservable {
 
     open func setNeedsLayout() {
         needsLayout = true
-        UIKitScene.shared.setNeedsFrame(for: self)
+        UIKitScene.shared.setNeedsFrame()
     }
 
     /// Lays out the subtree now if anything in it needs it. Constraints are solved first for
@@ -740,27 +740,27 @@ open class UIView: UIResponder, UITraitEnvironment, UITraitChangeObservable {
     /// The custom actions assistive technology offers on this element.
     open var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
         get { accessibilityState.customActions }
-        set { accessibilityState.customActions = newValue; UIKitScene.shared.setNeedsFrame(for: self) }
+        set { accessibilityState.customActions = newValue; UIKitScene.shared.setNeedsFrame() }
     }
 
     /// The elements this container exposes, in order, in place of its subviews' elements
     /// (views, or anything else, which is skipped); nil walks the subviews in paint order.
     open var accessibilityElements: [Any]? {
         get { accessibilityState.elements }
-        set { accessibilityState.elements = newValue; UIKitScene.shared.setNeedsFrame(for: self) }
+        set { accessibilityState.elements = newValue; UIKitScene.shared.setNeedsFrame() }
     }
 
     /// A modal view hides its siblings from assistive technology.
     open var accessibilityViewIsModal: Bool {
         get { accessibilityState.isModal }
-        set { accessibilityState.isModal = newValue; UIKitScene.shared.setNeedsFrame(for: self) }
+        set { accessibilityState.isModal = newValue; UIKitScene.shared.setNeedsFrame() }
     }
 
     /// The element's frame for assistive technology, in the window's coordinates (the view's
     /// frame unless set).
     open var accessibilityFrame: CGRect {
         get { accessibilityState.frame ?? convert(bounds, to: nil) }
-        set { accessibilityState.frame = newValue; UIKitScene.shared.setNeedsFrame(for: self) }
+        set { accessibilityState.frame = newValue; UIKitScene.shared.setNeedsFrame() }
     }
 
     open var shouldGroupAccessibilityChildren: Bool {
