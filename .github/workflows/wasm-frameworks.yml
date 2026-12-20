@@ -1,0 +1,49 @@
+name: wasm-frameworks
+# Compiles the products of scripts/wasm-frameworks/products.txt for WebAssembly at each commit of the simflow branch and
+# publishes them as the release wasm-frameworks-<commit>-<revision>, which simflow's ci links in place of compiling the fork.
+on:
+  push:
+    branches: [simflow]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "The last part of the release name; raise it to publish a new build of the same commit"
+        type: string
+        default: "1"
+permissions:
+  contents: write
+concurrency:
+  group: wasm-frameworks-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      # Do not move to a newer Debian: simflow's runners are Debian bookworm, and the bundle must come from the same compiler.
+      image: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+    env:
+      RELEASE_TAG: wasm-frameworks-${{ github.sha }}-${{ inputs.revision || '1' }}
+      SWIFT_VERSION: "6.3.3"
+      SWIFTLY_VERSION: "1.2.0"
+      SWIFTLY_SHA256: 0b26b568811404374c7d7f07276b6aad4145db5d1893a45f307de6a94ca8d9c3
+      SWIFTLY_HOME_DIR: /opt/swiftly
+      SWIFTLY_BIN_DIR: /opt/swiftly/bin
+      SWIFTLY_TOOLCHAINS_DIR: /opt/swiftly/toolchains
+      # Keep these equal to simflow's SWIFT_SDK_ID and *_LINUX_X86_64 lines: its build-wasm.sh refuses another SDK's bundle.
+      SDK_ID: swift-6.3.3-RELEASE_wasm-objc
+      SDK_URL: https://github.com/ColdCoreServices/swiftui-web/releases/download/objc-sdk-linux-0.1.8-1/swift-6.3.3-RELEASE_wasm-objc.artifactbundle.tar.gz
+      SDK_SHA256: d8ce69e5b645b79b0badaae9e269d3b4415e4864494889c86f0cc9aa17b16f31
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Debian's packages, Swift 6.3.3 and the Objective-C SDK
+        run: scripts/wasm-frameworks/deps.sh
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: The bundle
+        run: |
+          . "$SWIFTLY_HOME_DIR/env.sh"
+          scripts/wasm-frameworks/build.sh "$SDK_ID" "$SDK_SHA256" "$RUNNER_TEMP/wasm-frameworks"
+      - name: The release
+        run: scripts/wasm-frameworks/release.sh "$RUNNER_TEMP/wasm-frameworks"
+        env: { GH_TOKEN: "${{ github.token }}" }
