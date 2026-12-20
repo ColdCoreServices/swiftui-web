@@ -11,6 +11,9 @@ final class RepresentableTree: _PlatformViewTree {
     var onNeedsFrame: (@MainActor () -> Void)? {
         didSet { hosted.onNeedsFrame = onNeedsFrame }
     }
+    var onNeedsRepaint: (@MainActor () -> Void)? {
+        didSet { hosted.onNeedsRepaint = onNeedsRepaint }
+    }
     var onFocusedTextFieldChange: (@MainActor (Int?) -> Void)? {
         didSet { hosted.onFocusedTextFieldChange = onFocusedTextFieldChange }
     }

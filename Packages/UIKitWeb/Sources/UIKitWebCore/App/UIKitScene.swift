@@ -358,6 +358,17 @@ public final class UIKitScene: HostedScene {
     /// Asks the host for a frame (and every host of a tree hosted elsewhere).
     public func setNeedsFrame() {
         for entry in hostedTrees { entry.tree?.sceneNeedsFrame() }
+        requestHostFrame()
+    }
+
+    /// Asks for a frame that only paints again: presented values moved but no frame or size did,
+    /// so the host of a tree hosted elsewhere keeps its measured sizes.
+    func setNeedsRepaint() {
+        for entry in hostedTrees { entry.tree?.sceneNeedsRepaint() }
+        requestHostFrame()
+    }
+
+    private func requestHostFrame() {
         guard !needsFrame else { return }
         needsFrame = true
         onNeedsFrame?()

@@ -32,6 +32,9 @@ public final class UIKitHostedTree {
 
     /// Called when a view in the tree changed something the host must lay out or paint again for.
     public var onNeedsFrame: (@MainActor () -> Void)?
+    /// Called when an animation step moved what the tree paints but no frame or size in it (nil:
+    /// `onNeedsFrame` hears it).
+    public var onNeedsRepaint: (@MainActor () -> Void)?
     /// Called when the text field with keyboard focus in this tree changed (nil: none).
     public var onFocusedTextFieldChange: (@MainActor (Int?) -> Void)?
 
@@ -329,6 +332,11 @@ public final class UIKitHostedTree {
     func sceneNeedsFrame() {
         guard !isBusy else { return }
         onNeedsFrame?()
+    }
+
+    func sceneNeedsRepaint() {
+        guard !isBusy else { return }
+        (onNeedsRepaint ?? onNeedsFrame)?()
     }
 
     func firstResponderDidChange(from previous: UIResponder?, to current: UIResponder?) {

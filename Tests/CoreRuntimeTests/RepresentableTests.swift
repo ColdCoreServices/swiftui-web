@@ -538,6 +538,26 @@ import Foundation
         #expect(first.alpha == 0)
     }
 
+    /// A `UIView.animate` step inside a representable moves only what it paints: the runtime is
+    /// asked for a frame, and that frame keeps every measured size (each step used to measure the
+    /// whole SwiftUI tree again).
+    @Test func aHostedAnimationStepKeepsTheMeasuredSizes() {
+        let model = AnimationModel()
+        let first = ObservingView(), second = ObservingView()
+        let r = iOSRuntime()
+        r.mount(AnimatedScreen(model: model, first: first, second: second))
+        r.layout(in: Self.size)
+        model.faded = true
+        r.layout(in: Self.size)
+        #expect(UIKitScene.shared.isAnimating)
+        #expect(r.advanceFrame(elapsed: 0.5))
+        #expect(r.needsFrame)
+        r.layout(in: Self.size)
+        #expect(r.lastLayoutComputes == 0, "\(r.lastLayoutReason)")
+        _ = r.advanceFrame(elapsed: 1)
+        #expect(!UIKitScene.shared.isAnimating)
+    }
+
     /// A view whose intrinsic size the app changes on its own.
     final class GrowingView: UIView {
         var height: CGFloat = 40 { didSet { invalidateIntrinsicContentSize() } }

@@ -66,6 +66,25 @@ import UIKit
         #expect(!UIKitScene.shared.needsFrame)
     }
 
+    /// Inside its delay an animation shows its start values: the clock runs but no frame is asked
+    /// for until the values move (a toast faded out after two seconds repainted an unchanged screen).
+    @Test func aDelayedAnimationAsksForFramesOnceItMoves() {
+        let window = window()
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        box.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        window.addSubview(box)
+        UIView.animate(withDuration: 1, delay: 1, options: .curveLinear, animations: {
+            box.frame = CGRect(x: 100, y: 0, width: 20, height: 20)
+        })
+        _ = fills(window)
+        #expect(UIKitScene.shared.advanceFrame(elapsed: 0.5))
+        #expect(!UIKitScene.shared.needsFrame)
+        #expect(UIKitScene.shared.advanceFrame(elapsed: 0.75))
+        #expect(UIKitScene.shared.needsFrame)
+        #expect(fills(window).contains("fillRect(25, 0, 20, 20) #FF0000"))
+        #expect(!UIKitScene.shared.advanceFrame(elapsed: 1))
+    }
+
     @Test func easingAndOpacity() {
         let window = window()
         let box = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))

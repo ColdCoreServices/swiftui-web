@@ -11,6 +11,9 @@ package protocol _PlatformViewTree: AnyObject {
     /// A view inside changed something the host must lay out again for (an intrinsic size, a
     /// frame, a colour). Set by the node.
     var onNeedsFrame: (@MainActor () -> Void)? { get set }
+    /// An animation inside moved what the tree paints but no frame or size: the host paints
+    /// again and keeps its measured sizes. Set by the node.
+    var onNeedsRepaint: (@MainActor () -> Void)? { get set }
     /// The text field inside with keyboard focus changed (nil: none). Set by the node.
     var onFocusedTextFieldChange: (@MainActor (Int?) -> Void)? { get set }
 
@@ -164,6 +167,7 @@ package final class _PlatformViewHostNode<V: View>: LeafNode<V>, _Interactive, _
         runtime.registerPlatformHost(self)
         runtime.registerFocusBox(self)
         tree.onNeedsFrame = { [weak self] in self?.treeNeedsFrame() }
+        tree.onNeedsRepaint = { [weak self] in self?.treeNeedsRepaint() }
         tree.onFocusedTextFieldChange = { [weak self] identifier in self?.treeFocusedTextFieldDidChange(to: identifier) }
         prepareTree()
         pushContent()
@@ -266,6 +270,12 @@ package final class _PlatformViewHostNode<V: View>: LeafNode<V>, _Interactive, _
     private func treeNeedsFrame() {
         guard isMounted, !runtime.isLayingOut else { return }
         runtime.requestLayout()
+    }
+
+    /// An animation step inside: every size stands, so the next frame only paints.
+    private func treeNeedsRepaint() {
+        guard isMounted, !runtime.isLayingOut else { return }
+        runtime.requestRepaint()
     }
 
     // MARK: Interaction
