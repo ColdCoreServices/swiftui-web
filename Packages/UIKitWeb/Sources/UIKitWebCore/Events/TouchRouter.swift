@@ -75,7 +75,7 @@ final class TouchRouter {
         let recognized = touch.gestureRecognizers?.contains { $0.hasRecognized && $0.cancelsTouchesInView } ?? false
         if recognized, !wasRecognized {
             touch.phase = .cancelled
-            touch.view?.touchesCancelled([touch], with: event)
+            Self.endReceiver(of: touch)?.touchesCancelled([touch], with: event)
             touch.phase = .moved
         } else if !recognized {
             touch.view?.touchesMoved([touch], with: event)
@@ -94,15 +94,16 @@ final class TouchRouter {
         event.timestamp = time
         let recognized = touch.gestureRecognizers?.contains { $0.hasRecognized && $0.cancelsTouchesInView } ?? false
         touch.phase = cancelled ? .cancelled : .ended
+        let receiver = Self.endReceiver(of: touch)
         if touch.phase == .cancelled {
             for recognizer in touch.gestureRecognizers ?? [] { recognizer.touchesCancelled([touch], with: event) }
-            if !recognized { touch.view?.touchesCancelled([touch], with: event) }
+            if !recognized { receiver?.touchesCancelled([touch], with: event) }
         } else {
             for recognizer in touch.gestureRecognizers ?? [] { recognizer.touchesEnded([touch], with: event) }
             Self.arbitrate(touch.gestureRecognizers ?? [], touchEnded: true)
             let nowRecognized = touch.gestureRecognizers?.contains { $0.cancelsTouchesInView && $0.hasRecognizedThisFrame } ?? false
             if !recognized {
-                if nowRecognized { touch.view?.touchesCancelled([touch], with: event) } else { touch.view?.touchesEnded([touch], with: event) }
+                if nowRecognized { receiver?.touchesCancelled([touch], with: event) } else { receiver?.touchesEnded([touch], with: event) }
             }
         }
         for recognizer in touch.gestureRecognizers ?? [] { recognizer.hasRecognizedThisFrame = false; recognizer.outcomeThisTouch = nil; recognizer.deferredState = nil }
@@ -113,6 +114,14 @@ final class TouchRouter {
 }
 
 extension TouchRouter {
+    /// The view that hears how `touch` ends: none once it left its window, because iOS sends a
+    /// view that removed itself in `touchesBegan` neither `touchesEnded` nor `touchesCancelled`
+    /// (measured with simflow's ControlsApp; the recognizers on it still hear the end, unmeasured).
+    static func endReceiver(of touch: UITouch) -> UIView? {
+        guard let view = touch.view, view.window != nil else { return nil }
+        return view
+    }
+
     /// Decides between the recognizers sharing a touch after an event pass: a transition held
     /// back by a failure requirement goes through once the required recognizers failed (or
     /// fails when one of them recognized; at the touch's end an undecided requirement counts as
