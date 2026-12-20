@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# build.sh <sdk-id> <sdk-sha256> <out-dir>: compiles the products of products.txt for WebAssembly and writes
+# <out-dir>/swiftui-web-wasm.tar.gz with its .sha256. Run it with the Swift toolchain of .swift-version active.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../.." && pwd)"
+sdk="${1:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
+sdk_sha256="${2:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
+out="${3:?usage: build.sh <sdk-id> <sdk-sha256> <out-dir>}"
+mkdir -p "$out" && out="$(cd "$out" && pwd)"
+# swiftly runs the toolchain that the working folder's .swift-version names, so every swift call starts from the root.
+cd "$root"
+# Keep these equal to simflow's packages/ios-runtime/build-wasm.sh: it refuses a bundle built with other flags.
+flags=(-c release -Xswiftc -Osize -Xswiftc -Xfrontend -Xswiftc -internalize-at-link)
+rm -rf "$out/stub" && mkdir -p "$out/stub"
+python3 "$here/bundle.py" stub --root "$root" --products "$here/products.txt" --out "$out/stub"
+swift build --disable-sandbox --package-path "$out/stub" --swift-sdk "$sdk" "${flags[@]}"
+python3 "$here/bundle.py" pack --root "$root" --products "$here/products.txt" --stub "$out/stub" \
+  --sdk "$sdk" --sdk-sha256 "$sdk_sha256" --flags "${flags[*]}" --out "$out"

@@ -1,0 +1,7 @@
+# package product: each fork product the WebAssembly bundle carries, with every module it links.
+# simflow's packages/ios-runtime/swift/Package.swift links these; an app that links another product needs its line here.
+SwiftUIWeb SwiftUI
+SwiftUIWeb SwiftUIWebCanvas
+Shadows Foundation
+Shadows Combine
+UIKitWeb UIKit
