@@ -216,6 +216,41 @@ final class TestSceneDelegate: UIResponder, UIWindowSceneDelegate {
         #expect(seen[1].1 == keyboard && seen[3].1 == CGRect(x: 0, y: screen.maxY, width: screen.width, height: 300))
     }
 
+    class AppearanceRecorder: UIViewController {
+        var events: [String] = []
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); events.append("will appear") }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); events.append("did appear") }
+    }
+
+    final class ForwardingRoot: AppearanceRecorder {
+        let successor = AppearanceRecorder()
+        weak var target: UIWindow?
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            target?.rootViewController = successor
+        }
+    }
+
+    /// Measured on iOS with simflow's ControlsApp: a root controller that makes another the
+    /// window's root from its own `viewWillAppear` still gets `viewDidAppear`, and so does the new root.
+    @Test func aRootThatForwardsAsItAppearsStillFinishesAppearing() {
+        let scene = UIKitScene.shared
+        scene.removeAllWindows()
+        defer { scene.removeAllWindows() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        scene.layout(in: CGSize(width: 320, height: 480))
+
+        let forwarding = ForwardingRoot()
+        forwarding.target = window
+        window.rootViewController = forwarding
+        scene.layout(in: CGSize(width: 320, height: 480))
+        #expect(window.rootViewController === forwarding.successor)
+        #expect(forwarding.successor.events == ["will appear", "did appear"])
+        #expect(forwarding.events.contains("did appear"), "\(forwarding.events)")
+    }
+
     @Test func lifecycleNotificationNamesReadOffTheMainActor() {
         #expect(foregroundNoteOffMain?.rawValue == "UIApplicationWillEnterForegroundNotification")
         #expect(terminateNoteOffMain?.rawValue == "UIApplicationWillTerminateNotification")

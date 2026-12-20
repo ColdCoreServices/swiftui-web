@@ -85,10 +85,18 @@ open class UIWindow: UIView {
         let view = controller.view!
         view.frame = bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        if UIKitScene.shared.windows.contains(where: { $0 === self }) { controller.beginAppearanceTransition(true, animated: false) }
+        let joined = UIKitScene.shared.windows.contains(where: { $0 === self })
+        if joined { controller.beginAppearanceTransition(true, animated: false) }
         addSubview(view)
-        if UIKitScene.shared.windows.contains(where: { $0 === self }) { controller.pendingAppearance = true }
+        guard joined else { return }
+        controller.pendingAppearance = true
+        if rootViewController !== controller { replacedWhileAppearing.append(controller) }
     }
+
+    /// Roots that made another controller the root from their own `viewWillAppear`: iOS keeps
+    /// their view in the window and still sends them `viewDidAppear` (measured with simflow's
+    /// ControlsApp), which the walk from the current root would never reach.
+    private var replacedWhileAppearing: [UIViewController] = []
 
     /// Called by the scene when the window joins it: the root controller appears.
     func didJoinScene() {
@@ -104,6 +112,9 @@ open class UIWindow: UIView {
             current.completeAppearanceIfPending()
             controller = current.presentedViewController
         }
+        let replaced = replacedWhileAppearing
+        replacedWhileAppearing = []
+        for controller in replaced where controller.viewIfLoaded?.window === self { controller.completeAppearanceIfPending() }
     }
 
     public struct Level: Hashable, Sendable, RawRepresentable, Comparable {
