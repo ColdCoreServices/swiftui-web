@@ -44,12 +44,15 @@ wasmtime="$tools/$wasmtime_asset/wasmtime"
 
 "$OBJC_SDK_SCRIPTS/tests/run.sh" "$T" "$wasmtime"
 
-swift sdk remove "$SDK_ID" >/dev/null 2>&1 || true
-swift sdk install "$TAR"
+# Keep the SDK under test out of SwiftPM's per-user store, where it would replace an installed published SDK.
+sdks="$OUT/swift-sdks"
+rm -rf "$sdks"
+swift sdk install --swift-sdks-path "$sdks" "$TAR"
 package="$OBJC_SDK_SCRIPTS/tests/swift"
 scratch="$OUT/swift-test-build"
-swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release
-program="$(swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release --show-bin-path)/ThreadsSmoke.wasm"
+build=(swift build --package-path "$package" --scratch-path "$scratch" --swift-sdks-path "$sdks" --swift-sdk "$SDK_ID" -c release)
+"${build[@]}"
+program="$("${build[@]}" --show-bin-path)/ThreadsSmoke.wasm"
 if ! "$OBJC_SDK_SCRIPTS/tests/wasm-run.sh" "$wasmtime" "$program"; then
   echo "FAIL ThreadsSmoke"
   exit 1

@@ -40,6 +40,11 @@ cmake -S "$LLVM_PROJECT/runtimes" -B "$BUILD" -G Ninja \
   -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
   -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF
 ninja -C "$BUILD" install
+# libunwind's assembly files hold no WebAssembly code and build for the host (with the wasm target clang stops on
+# "Unsupported target"), so libunwind.a would ship host objects. Remove them.
+while IFS= read -r member; do
+  "$TOOLBIN/llvm-ar" d "$PREFIX/lib/libunwind.a" "$member"
+done < <("$TOOLBIN/llvm-ar" t "$PREFIX/lib/libunwind.a" | grep '\.S\.o$' || true)
 for lib in libc++.a libc++abi.a libunwind.a; do
   [ -f "$PREFIX/lib/$lib" ] || { echo "build-eh-runtimes: $PREFIX/lib/$lib was not installed" >&2; exit 1; }
 done

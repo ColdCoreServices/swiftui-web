@@ -11,6 +11,11 @@ notes="$OUT/release-notes.md"
   echo "The Swift SDK \`$SDK_ID\`: $TRIPLE with Objective-C interop, real threads and WebAssembly exceptions."
   echo
   echo "Built from swift-objc-wasm $OBJC_TAG ($OBJC_COMMIT) with this repository's patches in scripts/objc-sdk/patches."
+  echo
+  echo "A program built with it runs only in an engine with WebAssembly exception handling (exnref) and wasi-threads,"
+  echo "and imports a shared memory of at most 1 GiB: for example \`wasmtime run -W exceptions=y,threads=y,shared-memory=y"
+  echo "-S threads=y\`. A browser also needs cross-origin isolation (the COOP and COEP headers) before it allows the"
+  echo "shared memory."
   for host in macos-arm64 linux-x86_64; do
     tar="$OUT/$SDK_ID-$host.artifactbundle.tar.gz"
     [ -f "$tar" ] && [ -f "$tar.sha256" ] || fail "no $host bundle in $OUT"
@@ -21,6 +26,10 @@ notes="$OUT/release-notes.md"
     echo '```sh'
     echo "swift sdk install https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$(basename "$tar") \\"
     echo "  --checksum $(cut -d' ' -f1 "$tar.sha256")"
+    echo '```'
+    echo
+    echo '```'
+    tar -xzOf "$tar" "$SDK_ID.artifactbundle/VERSION"
     echo '```'
   done
 } > "$notes"

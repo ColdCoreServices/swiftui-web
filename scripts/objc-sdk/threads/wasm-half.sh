@@ -14,13 +14,8 @@ for dir in "$pkg/wasi" "$foundation/lib" "$sysroot/lib/$CLANG_TRIPLE" "$parts/eh
   [ -d "$dir" ] || fail "$dir is missing; run threads/build.sh first"
 done
 
-up="$OUT/upstream"
-if [ ! -d "$up/$UPSTREAM_SDK_ID.artifactbundle" ]; then
-  [ -f "$OUT/upstream.tar.gz" ] || curl -fsSL --retry 3 -o "$OUT/upstream.tar.gz" "$UPSTREAM_ASSET"
-  echo "$OBJC_SHA256  $OUT/upstream.tar.gz" | sha256sum -c -
-  mkdir -p "$up" && tar -xzf "$OUT/upstream.tar.gz" -C "$up"
-fi
-up_static="$up/$UPSTREAM_SDK_ID.artifactbundle/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr/lib/swift_static"
+up="$(upstream_bundle)"
+up_static="$up/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr/lib/swift_static"
 
 T="$OUT/wasm-half/$TRIPLE"
 S="$T/swift.xctoolchain/usr/lib/swift_static"

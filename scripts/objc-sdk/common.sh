@@ -49,3 +49,19 @@ OBJC_SDK_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sha256_of() {
   if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
+
+# Prints the directory of swift-objc-wasm's $OBJC_TAG bundle, downloaded, checked against OBJC_SHA256 and extracted
+# into a directory named by that checksum, so a pin change never reuses another release's extraction. Callers run it
+# as $(upstream_bundle), where set -e is off, so keep every step's `|| fail`.
+upstream_bundle() {
+  local tar="$OUT/upstream.tar.gz" dir="$OUT/upstream-$OBJC_SHA256"
+  if [ ! -d "$dir/$UPSTREAM_SDK_ID.artifactbundle" ]; then
+    mkdir -p "$OUT" || fail "cannot create $OUT"
+    if [ ! -f "$tar" ] || ! echo "$OBJC_SHA256  $tar" | sha256_of -c - >/dev/null 2>&1; then
+      curl -fsSL --retry 3 -o "$tar" "$UPSTREAM_ASSET" || fail "cannot download $UPSTREAM_ASSET"
+    fi
+    echo "$OBJC_SHA256  $tar" | sha256_of -c - >&2 || fail "$UPSTREAM_ASSET does not match OBJC_SHA256"
+    rm -rf "$dir" && mkdir -p "$dir" && tar -xzf "$tar" -C "$dir" || fail "cannot extract $tar"
+  fi
+  echo "$dir/$UPSTREAM_SDK_ID.artifactbundle"
+}

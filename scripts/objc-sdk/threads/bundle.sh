@@ -27,13 +27,8 @@ case "$host" in
     ;;
   macos-arm64)
     : "${MACOS_CLANG:?the Mac bundle needs MACOS_CLANG, the clang-21 that clang-macos.sh builds}"
-    up="$OUT/upstream"
-    if [ ! -d "$up/$UPSTREAM_SDK_ID.artifactbundle" ]; then
-      [ -f "$OUT/upstream.tar.gz" ] || curl -fsSL --retry 3 -o "$OUT/upstream.tar.gz" "$UPSTREAM_ASSET"
-      echo "$OBJC_SHA256  $OUT/upstream.tar.gz" | sha256_of -c -
-      mkdir -p "$up" && tar -xzf "$OUT/upstream.tar.gz" -C "$up"
-    fi
-    mac="$up/$UPSTREAM_SDK_ID.artifactbundle/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr"
+    up="$(upstream_bundle)"
+    mac="$up/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr"
     [ -x "$mac/bin/swift-frontend" ] || fail "the $OBJC_TAG bundle has no compiler at $mac/bin, so its layout has changed"
     # Through tar, not cp -R: swift, swiftc and the other aliases are hard links to two binaries, and cp copies each.
     mac_parts=(bin lib/swift/host lib/swift/macosx lib/clang)
