@@ -34,11 +34,11 @@ for src in "$here"/*.c "$here"/*.cpp "$here"/*.m "$here"/*.mm; do
     *.mm) compile=("$usr/bin/clang++" "${common[@]}" "${cxx_options[@]}" "${objc[@]}") ;;
   esac
   if ! "${compile[@]}" -c "$src" -o "$out/$name.o" 2> "$out/$name.err"; then
-    echo "FAIL $name: compile: $(grep -m2 error "$out/$name.err" | tr '\n' ' ')"; status=1; continue
+    echo "FAIL $name: compile, its whole output:"; sed 's/^/  /' "$out/$name.err"; status=1; continue
   fi
   if ! "$usr/bin/clang++" "${common[@]}" "${cxx_options[@]}" "$out/$name.o" -lobjc "${link_options[@]}" \
     -o "$out/$name.wasm" 2> "$out/$name.err"; then
-    echo "FAIL $name: link: $(grep -m3 error "$out/$name.err" | tr '\n' ' ')"; status=1; continue
+    echo "FAIL $name: link, its whole output:"; sed 's/^/  /' "$out/$name.err"; status=1; continue
   fi
   rc=0
   "$here/wasm-run.sh" "$wasmtime" "$out/$name.wasm" > "$out/$name.out" 2>&1 || rc=$?
