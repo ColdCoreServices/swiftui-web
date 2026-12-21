@@ -242,6 +242,7 @@ import Foundation
 
     @MainActor final class PressLog {
         var pressing: [Bool] = []
+        var taps = 0
         weak var host: UIView?
     }
 
@@ -254,7 +255,8 @@ import Foundation
         scene.configureScreen(size: CGSize(width: 300, height: 300), scale: 2)
         let log = PressLog()
         let content = Color.red.frame(width: 300, height: 300)
-            .onLongPressGesture(minimumDuration: 1, perform: {}, onPressingChanged: { down in
+            .onTapGesture { log.taps += 1 }
+            .simultaneousGesture(LongPressGesture(minimumDuration: 1).onChanged { down in
                 log.pressing.append(down)
                 if down { log.host?.removeFromSuperview() }
             })
@@ -270,6 +272,7 @@ import Foundation
         #expect(controller.view.window == nil && log.pressing == [true])
         scene.pointerUp(at: CGPoint(x: 150, y: 150), time: 1.1)
         #expect(log.pressing == [true, false])
+        #expect(log.taps == 0)
     }
 }
 #endif
