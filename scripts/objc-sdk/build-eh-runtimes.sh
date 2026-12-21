@@ -10,15 +10,18 @@
 #   TOOLBIN       directory with llvm-ar and llvm-ranlib
 #   SYSROOT       WASI sysroot with lib/wasm32-wasip1-threads
 #   RESOURCE_DIR  clang resource directory with the wasm32-wasip1-threads compiler-rt builtins
-#   WASI_CMAKE    directory holding Platform/WASI.cmake (wasi-sdk's share/cmake)
+#   WASI_CMAKE    directory holding Platform/WASI.cmake (default: scripts/objc-sdk/cmake beside this script)
 #   BUILD, PREFIX build and install directories
 set -euo pipefail
-: "${LLVM_PROJECT:?}" "${CLANG:?}" "${TOOLBIN:?}" "${SYSROOT:?}" "${RESOURCE_DIR:?}" "${WASI_CMAKE:?}" "${BUILD:?}" "${PREFIX:?}"
+: "${LLVM_PROJECT:?}" "${CLANG:?}" "${TOOLBIN:?}" "${SYSROOT:?}" "${RESOURCE_DIR:?}" "${BUILD:?}" "${PREFIX:?}"
+WASI_CMAKE=${WASI_CMAKE:-"$(cd "$(dirname "$0")" && pwd)/cmake"}
 
 FLAGS="--target=wasm32-wasip1-threads -pthread -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false --sysroot=$SYSROOT -resource-dir=$RESOURCE_DIR"
 rm -rf "$BUILD"
 # UNIX=ON: CMake's WASI platform file sets no UNIX, and the runtimes stop on "Unable to determine platform" without it.
 # *_HIDE_SYMBOLS and *_HERMETIC_STATIC_LIBRARY: the default export macros expand to __declspec, which wasm rejects.
+# LIBCXX_ABI_VERSION=2 and LIBCXX_HAS_MUSL_LIBC: Swift's wasm runtime (libswiftCore.a) is compiled against the
+# libc++ that build-script makes with these, and refers to std::__2 symbols, which an ABI 1 libc++ lacks.
 cmake -S "$LLVM_PROJECT/runtimes" -B "$BUILD" -G Ninja \
   -DCMAKE_SYSTEM_NAME=WASI -DCMAKE_SYSTEM_PROCESSOR=wasm32 -DCMAKE_BUILD_TYPE=Release -DUNIX=ON \
   -DCMAKE_MODULE_PATH="$WASI_CMAKE" \
@@ -33,6 +36,7 @@ cmake -S "$LLVM_PROJECT/runtimes" -B "$BUILD" -G Ninja \
   -DLIBCXXABI_ENABLE_THREADS=ON -DLIBCXXABI_HAS_PTHREAD_API=ON -DLIBCXXABI_USE_COMPILER_RT=ON \
   -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXX_ENABLE_EXCEPTIONS=ON -DLIBCXX_ENABLE_THREADS=ON -DLIBCXX_HAS_PTHREAD_API=ON \
   -DLIBCXX_ENABLE_FILESYSTEM=ON -DLIBCXX_ENABLE_EXPERIMENTAL_LIBRARY=OFF -DLIBCXX_CXX_ABI=libcxxabi \
+  -DLIBCXX_ABI_VERSION=2 -DLIBCXX_HAS_MUSL_LIBC=ON \
   -DLIBCXX_USE_COMPILER_RT=ON -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
   -DLIBCXXABI_INCLUDE_TESTS=OFF -DLIBUNWIND_INCLUDE_TESTS=OFF
 ninja -C "$BUILD" install
