@@ -279,7 +279,9 @@ final class _UIHostingView<Content: View>: UIView {
     /// Animations only: pending work is the host's to pick up on its next paint, and a hosting
     /// view a fixture left in a window would otherwise report it for ever to the representables'
     /// hosted trees (`UIKitScene.advanceTimers`), which treat the answer as their own animating.
-    override var _hostedIsAnimating: Bool { runtime.isAnimating }
+    /// The runtime's own nodes only: those hosted trees ask every hosting view, and one whose
+    /// content holds a representable would ask them back.
+    override var _hostedIsAnimating: Bool { runtime.nodesAnimating }
     override func _hostedScrollWheel(by delta: CGSize, at point: CGPoint) -> Bool {
         runtime.scroll(by: delta, at: point) != delta
     }

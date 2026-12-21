@@ -65,5 +65,65 @@ import Foundation
         runtime.pointerUp(at: CGPoint(x: 120, y: 50))
         #expect(model.tapped == 1)
     }
+
+    @Observable final class Width { var value: CGFloat = 80 }
+
+    /// Fades in once it is wider than 100 points, so a resize from outside starts its animation
+    /// inside the outer runtime's layout.
+    struct WidthFadingInner: View {
+        var body: some View {
+            GeometryReader { proxy in
+                Color.red.opacity(proxy.size.width > 100 ? 1 : 0)
+                    .animation(.linear(duration: 0.3), value: proxy.size.width > 100)
+            }
+        }
+    }
+
+    final class WidthFadingHosting: UIViewController {
+        required init?(coder: NSCoder) { return nil }
+        init() { super.init(nibName: nil, bundle: nil) }
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            let hosting = UIHostingController(rootView: WidthFadingInner())
+            addChild(hosting)
+            hosting.view.frame = view.bounds
+            hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(hosting.view)
+            hosting.didMove(toParent: self)
+        }
+    }
+
+    struct WidthFadingOuter: UIViewControllerRepresentable {
+        func makeUIViewController(context: Context) -> WidthFadingHosting { WidthFadingHosting() }
+        func updateUIViewController(_ uiViewController: WidthFadingHosting, context: Context) {}
+    }
+
+    struct WidthFadingScreen: View {
+        let width: Width
+        var body: some View { WidthFadingOuter().frame(width: width.value, height: 20) }
+    }
+
+    /// An animation that the inner content starts while the outer runtime lays it out (here a
+    /// resize from outside) keeps the outer host's frames coming until it ends.
+    @Test func anInnerAnimationKeepsTheOuterFramesComing() {
+        UIKitScene.shared.removeAllWindows()
+        var environment = EnvironmentValues()
+        environment.platformProfile = .iOS
+        let runtime = Runtime(environment: environment)
+        runtime.textEngine = RecordedTextEngine(entries: [:])
+        let width = Width()
+        runtime.mount(WidthFadingScreen(width: width))
+        runtime.layout(in: CGSize(width: 300, height: 100))
+        _ = runtime.render(scale: 2)
+        #expect(!runtime.isAnimating)
+        width.value = 160
+        runtime.layout(in: CGSize(width: 300, height: 100))
+        _ = runtime.render(scale: 2)
+        #expect(runtime.isAnimating)
+        _ = runtime.advanceFrame(elapsed: 0.4)
+        runtime.layout(in: CGSize(width: 300, height: 100))
+        _ = runtime.render(scale: 2)
+        #expect(!runtime.isAnimating)
+    }
 }
 #endif

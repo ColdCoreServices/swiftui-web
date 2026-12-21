@@ -299,6 +299,15 @@ extension UIKitScene {
     /// Runs the animation groups by `elapsed` seconds; true while any still runs.
     func advanceAnimations(elapsed: Double) -> Bool {
         guard !animationGroups.isEmpty else { return false }
+        // A group whose layers are all gone ends unfinished, as UIKit ends an animation that leaves
+        // with its layer; a repeating one would otherwise run, and keep the scene animating, for ever.
+        let orphaned = animationGroups.filter { group in !group.entries.isEmpty && group.entries.allSatisfy { $0.layer == nil } }
+        animationGroups.removeAll { group in orphaned.contains { $0 === group } }
+        for group in orphaned {
+            let completion = group.completion
+            group.completion = nil
+            completion?(false)
+        }
         let finished = animationGroups.filter { !$0.advance(by: elapsed) }
         animationGroups.removeAll { group in finished.contains { $0 === group } }
         // The canvas host paints only when asked, so a step that moved presented values must ask (or

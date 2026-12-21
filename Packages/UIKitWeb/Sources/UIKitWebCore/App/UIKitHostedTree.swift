@@ -125,9 +125,10 @@ public final class UIKitHostedTree {
         UIKitScene.shared.advanceTimers(elapsed: elapsed, hostFrame: AnyHashable(key))
     }
 
-    /// Whether the scene's own clocks run: an animation started while the tree lays out (a
-    /// controller's `viewDidAppear`) asks for no frame the host hears, so the host reads this.
-    public var isAnimating: Bool { UIKitScene.shared.clocksAnimating }
+    /// Whether the scene's clocks run or a timer waits: an animation or timer started while the
+    /// tree lays out (a controller's `viewDidAppear`) asks for no frame the host hears, so the host
+    /// reads this.
+    public var isAnimating: Bool { UIKitScene.shared.isAnimating || UIKitScene.shared.timersPending }
 
     // MARK: Layout and painting
 

@@ -601,20 +601,52 @@ import Foundation
     }
 
     /// Runtimes in turn share the UIKit clock, which advances once per host frame: a later
-    /// runtime's first frame still advances it, even at the address a freed runtime had.
+    /// runtime's first frame still advances it, even at the address a freed runtime had. The
+    /// loop frees and makes runtimes until one takes a freed address, and checks that one did.
     @Test func eachRuntimeFrameAdvancesTheSharedClock() {
         UIKitScene.shared.removeAllWindows()
-        do {
-            let earlier = iOSRuntime()
-            earlier.mount(FadingIn(controller: FadingInController()).frame(width: 100, height: 100))
-            earlier.layout(in: Self.size)
-            _ = earlier.advanceFrame(elapsed: 0.4)
+        var addresses: Set<ObjectIdentifier> = []
+        var reused = false
+        for _ in 0..<32 {
+            let r = iOSRuntime()
+            if !addresses.insert(ObjectIdentifier(r)).inserted { reused = true }
+            r.mount(FadingIn(controller: FadingInController()).frame(width: 100, height: 100))
+            r.layout(in: Self.size)
+            #expect(r.isAnimating)
+            _ = r.advanceFrame(elapsed: 0.4)
+            #expect(!r.isAnimating)
         }
+        #expect(reused, "no runtime took a freed runtime's address, so the case under test never ran")
+    }
+
+    final class TransitioningController: UIViewController {
+        var finished = false
+        required init?(coder: NSCoder) { return nil }
+        init() { super.init(nibName: nil, bundle: nil) }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            UIView.transition(with: view, duration: 0.3, animations: nil) { [weak self] _ in self?.finished = true }
+        }
+    }
+
+    struct Transitioning: UIViewControllerRepresentable {
+        let controller: TransitioningController
+        func makeUIViewController(context: Context) -> TransitioningController { controller }
+        func updateUIViewController(_ uiViewController: TransitioningController, context: Context) {}
+    }
+
+    /// A UIKit timer that a controller schedules in `viewDidAppear` (a transition's completion),
+    /// while the host lays the tree out, still gets the frames that fire it.
+    @Test func aTimerScheduledAsTheTreeLaysOutGetsItsFrames() {
+        UIKitScene.shared.removeAllWindows()
+        let controller = TransitioningController()
         let r = iOSRuntime()
-        r.mount(FadingIn(controller: FadingInController()).frame(width: 100, height: 100))
+        r.mount(Transitioning(controller: controller).frame(width: 100, height: 100))
         r.layout(in: Self.size)
+        _ = r.render(scale: 2)
         #expect(r.isAnimating)
         _ = r.advanceFrame(elapsed: 0.4)
+        #expect(controller.finished)
         #expect(!r.isAnimating)
     }
 

@@ -24,6 +24,23 @@ import UIKit
     private func presentedX(_ layer: CALayer) -> CGFloat { layer.presented(.position, model: .point(layer.position)).point.x }
     private func presentedOpacity(_ layer: CALayer) -> Double { layer.presented(.opacity, model: .scalar(Double(layer.opacity))).scalar }
 
+    /// A repeating animation whose layers are gone ends: the scene stops animating, and the
+    /// completion hears false, as UIKit's does when the animation leaves with its layer.
+    @Test func aRepeatingAnimationOnAFreedViewEnds() {
+        let (scene, root) = scene()
+        var completions: [Bool] = []
+        do {
+            let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+            root.addSubview(view)
+            UIView.animate(withDuration: 1, delay: 0, options: [.repeat], animations: { view.alpha = 0 }, completion: { completions.append($0) })
+            view.removeFromSuperview()
+        }
+        #expect(scene.isAnimating)
+        _ = scene.advanceFrame(elapsed: 0.1)
+        #expect(!scene.isAnimating)
+        #expect(completions == [false])
+    }
+
     @Test func keyframesAdditiveAndGroups() {
         let (scene, root) = scene()
         let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))

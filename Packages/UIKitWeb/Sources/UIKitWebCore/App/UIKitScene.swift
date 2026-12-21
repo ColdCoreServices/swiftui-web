@@ -326,11 +326,7 @@ public final class UIKitScene: HostedScene {
     // MARK: Frames
 
     public private(set) var needsFrame = false
-    public var isAnimating: Bool { clocksAnimating || hostingViewsAnimating }
-    /// The scene's own clocks: animation groups, scroll momentum, spinners and display links.
-    /// Hosting views stay out: a hosted tree reports this to its SwiftUI runtime, and a hosting
-    /// view inside asks that runtime back, which would recurse.
-    var clocksAnimating: Bool { !animationGroups.isEmpty || !decelerating.isEmpty || !spinners.isEmpty || !displayLinks.isEmpty }
+    public var isAnimating: Bool { !animationGroups.isEmpty || !decelerating.isEmpty || !spinners.isEmpty || !displayLinks.isEmpty || hostingViewsAnimating }
     /// The activity indicators animating (Controls/MoreControls.swift); their spokes turn on this clock.
     var spinners: [WeakActivityIndicator] = []
     /// The display links added to the run loop (Layers/CADisplayLink.swift); they tick every frame.
@@ -484,6 +480,8 @@ public final class UIKitScene: HostedScene {
     }
 
     private var timers: [Timer] = []
+    /// Whether a timer waits to fire.
+    var timersPending: Bool { timers.contains { !$0.cancelled } }
 
     /// Runs `action` after `seconds` of frame time.
     @discardableResult
