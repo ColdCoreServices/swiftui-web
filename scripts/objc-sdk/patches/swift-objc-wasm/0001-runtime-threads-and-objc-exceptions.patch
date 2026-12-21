@@ -704,16 +704,31 @@ index 3384051..2ae013f 100644
      unsigned n = all_classes.count;
      const char **list = malloc((n + 1) * sizeof(char *));
 diff --git a/runtime/src/dispatch.c b/runtime/src/dispatch.c
-index 26f3201..f9af505 100644
+index 26f3201..8332767 100644
 --- a/runtime/src/dispatch.c
 +++ b/runtime/src/dispatch.c
-@@ -11,48 +11,68 @@ static inline uint32_t cache_hash(SEL sel, uint32_t mask) {
+@@ -11,48 +11,103 @@ static inline uint32_t cache_hash(SEL sel, uint32_t mask) {
      return x & mask;
  }
  
-+/* Threads inside cache_lookup. A replaced table is freed only while none is, since a reader may still hold it. */
-+static uint32_t cache_readers;
-+static ptr_vec cache_garbage;   /* replaced tables; runtime lock */
++/* Threads inside cache_lookup, counted per slot. Each thread counts in its own slot, on its own 64-byte line, so a
++ * send writes no line that other threads' sends write. Keep the slots this wide: one shared counter made four
++ * threads sending at once take 11 times as long per send as one thread. */
++#define CACHE_READER_SLOTS 64
++static struct { uint32_t inside; } __attribute__((aligned(64))) cache_reader_slots[CACHE_READER_SLOTS];
++static uint32_t cache_reader_next;
++static _Thread_local uint32_t cache_reader_slot = UINT32_MAX;
++
++/* A replaced table and the slots not yet seen idle since it was replaced; it is freed once that set is empty, since
++ * a lookup that may still hold it counts in one of those slots. */
++typedef struct { method_cache *table; uint64_t waiting; } retired_cache;
++static ptr_vec cache_garbage;   /* retired_cache *; runtime lock */
++
++static uint32_t *cache_reader_count(void) {
++    if (cache_reader_slot == UINT32_MAX)
++        cache_reader_slot = __atomic_fetch_add(&cache_reader_next, 1, __ATOMIC_RELAXED) % CACHE_READER_SLOTS;
++    return &cache_reader_slots[cache_reader_slot].inside;
++}
 +
  IMP cache_lookup(Class cls, SEL sel) {
 -    class_rw_t *rw = cls_rw(cls);
@@ -724,7 +739,8 @@ index 26f3201..f9af505 100644
 -        if (!e->sel) return NULL;
 -        if (e->sel == sel) return e->imp;
 -        i = (i + 1) & rw->cacheMask;
-+    __atomic_fetch_add(&cache_readers, 1, __ATOMIC_SEQ_CST);
++    uint32_t *inside = cache_reader_count();
++    __atomic_fetch_add(inside, 1, __ATOMIC_SEQ_CST);
 +    IMP imp = NULL;
 +    method_cache *c = __atomic_load_n(&cls_rw(cls)->cache, __ATOMIC_SEQ_CST);
 +    if (c) {
@@ -734,7 +750,7 @@ index 26f3201..f9af505 100644
 +            if (s == sel) { imp = c->entries[i].imp; break; }
 +        }
      }
-+    __atomic_fetch_sub(&cache_readers, 1, __ATOMIC_SEQ_CST);
++    __atomic_fetch_sub(inside, 1, __ATOMIC_SEQ_CST);
 +    return imp;
  }
  
@@ -743,12 +759,27 @@ index 26f3201..f9af505 100644
 -    while (rw->cache[i].sel) i = (i + 1) & rw->cacheMask;
 -    rw->cache[i].sel = sel; rw->cache[i].imp = imp;
 -    rw->cacheOccupied++;
++/* Call after the table that replaces old is stored. A slot seen idle after that store holds no lookup that began
++ * before it, and a lookup that begins after it loads the new table. */
 +static void cache_retire(method_cache *old) {
 +    if (!old) return;
-+    vec_push(&cache_garbage, old);
-+    if (__atomic_load_n(&cache_readers, __ATOMIC_SEQ_CST) != 0) return;
-+    for (uint32_t i = 0; i < cache_garbage.count; i++) free(cache_garbage.items[i]);
-+    cache_garbage.count = 0;
++    retired_cache *r = malloc(sizeof *r);
++    if (!r) _objc_fatal("libobjc-wasm: out of memory");
++    r->table = old;
++    r->waiting = UINT64_MAX;
++    vec_push(&cache_garbage, r);
++    uint64_t idle = 0;
++    for (uint32_t s = 0; s < CACHE_READER_SLOTS; s++)
++        if (__atomic_load_n(&cache_reader_slots[s].inside, __ATOMIC_SEQ_CST) == 0) idle |= 1ull << s;
++    uint32_t kept = 0;
++    for (uint32_t i = 0; i < cache_garbage.count; i++) {
++        retired_cache *g = cache_garbage.items[i];
++        g->waiting &= ~idle;
++        if (g->waiting) { cache_garbage.items[kept++] = g; continue; }
++        free(g->table);
++        free(g);
++    }
++    cache_garbage.count = kept;
 +}
 +
 +static void cache_insert_raw(method_cache *c, SEL sel, IMP imp) {
@@ -764,6 +795,10 @@ index 26f3201..f9af505 100644
  
  void cache_insert(Class cls, SEL sel, IMP imp) {
 +    RUNTIME_LOCKED();
++    /* Never cache before +initialize is done: objc_msgLookup returns a cache hit before it waits for +initialize, so a
++     * method the initializing thread looked up would run on other threads while +initialize still runs. */
++    Class owner = cls_is_meta(cls) ? cls_rw(cls)->nonMetaClass : cls;
++    if (!owner || !(__atomic_load_n(&cls_rw(owner)->flags, __ATOMIC_ACQUIRE) & RW_INITIALIZED)) return;
      class_rw_t *rw = cls_rw(cls);
 -    uint32_t cap = rw->cache ? rw->cacheMask + 1 : 0;
 -    if ((rw->cacheOccupied + 1) * 4 >= cap * 3) {
@@ -802,7 +837,7 @@ index 26f3201..f9af505 100644
      if (!cls || !cls_is_realized(cls)) return;
      cache_flush_one(cls);
      for (Class sub = cls_rw(cls)->firstSubclass; sub; sub = cls_rw(sub)->nextSiblingClass)
-@@ -60,6 +80,7 @@ void class_flush_caches(Class cls) {
+@@ -60,6 +115,7 @@ void class_flush_caches(Class cls) {
  }
  
  void flush_all_caches(void) {
@@ -810,7 +845,7 @@ index 26f3201..f9af505 100644
      for (uint32_t i = 0; i < all_classes.count; i++) {
          Class c = (Class)all_classes.items[i];
          cache_flush_one(c);
-@@ -78,24 +99,30 @@ static IMP find_imp_in_hierarchy(Class cls, SEL sel) {
+@@ -78,24 +134,30 @@ static IMP find_imp_in_hierarchy(Class cls, SEL sel) {
      return NULL;
  }
  
@@ -845,7 +880,7 @@ index 26f3201..f9af505 100644
      class_realize(cls);
      IMP imp = cache_lookup(cls, sel);
      if (imp) return imp;
-@@ -156,7 +183,7 @@ IMP objc_msgLookupSuper(struct objc_super *super, SEL sel) {
+@@ -156,7 +218,7 @@ IMP objc_msgLookupSuper(struct objc_super *super, SEL sel) {
  bool obj_has_custom_rr(id obj) {
      Class c = obj->isa;
      class_realize(c);
@@ -855,33 +890,38 @@ index 26f3201..f9af505 100644
  
  /* ---- typed helper sends ---- */
 diff --git a/runtime/src/hooks.c b/runtime/src/hooks.c
-index 010b963..30e0f05 100644
+index 010b963..81e324b 100644
 --- a/runtime/src/hooks.c
 +++ b/runtime/src/hooks.c
-@@ -17,38 +17,39 @@ void hooks_init(void) {
+@@ -17,38 +17,44 @@ void hooks_init(void) {
      hook_lazyClassNamer = default_lazyClassNamer;
  }
  
-+/* A hook calls the one it replaced, so a setter's swap and its report of the old value are one step. */
++/* A hook calls the one it replaced, so a setter saves the old hook in *outOldValue before the release store makes the
++ * new hook visible: a lookup that runs the new hook then finds its predecessor. Setters take the runtime lock, as in
++ * objc4, so two of them never save the same old hook. */
  void objc_setHook_getClass(objc_hook_getClass newValue, objc_hook_getClass *outOldValue) {
 -    if (outOldValue) *outOldValue = hook_getClass;
 -    hook_getClass = newValue ? newValue : default_getClass;
-+    objc_hook_getClass old = __atomic_exchange_n(&hook_getClass, newValue ? newValue : default_getClass, __ATOMIC_ACQ_REL);
-+    if (outOldValue) *outOldValue = old;
++    RUNTIME_LOCKED();
++    if (outOldValue) *outOldValue = __atomic_load_n(&hook_getClass, __ATOMIC_RELAXED);
++    __atomic_store_n(&hook_getClass, newValue ? newValue : default_getClass, __ATOMIC_RELEASE);
  }
  
  void objc_setHook_getImageName(objc_hook_getImageName newValue, objc_hook_getImageName *outOldValue) {
 -    if (outOldValue) *outOldValue = hook_getImageName;
 -    hook_getImageName = newValue ? newValue : default_getImageName;
-+    objc_hook_getImageName old = __atomic_exchange_n(&hook_getImageName, newValue ? newValue : default_getImageName, __ATOMIC_ACQ_REL);
-+    if (outOldValue) *outOldValue = old;
++    RUNTIME_LOCKED();
++    if (outOldValue) *outOldValue = __atomic_load_n(&hook_getImageName, __ATOMIC_RELAXED);
++    __atomic_store_n(&hook_getImageName, newValue ? newValue : default_getImageName, __ATOMIC_RELEASE);
  }
  
  void objc_setHook_lazyClassNamer(objc_hook_lazyClassNamer newValue, objc_hook_lazyClassNamer *outOldValue) {
 -    if (outOldValue) *outOldValue = hook_lazyClassNamer;
 -    hook_lazyClassNamer = newValue ? newValue : default_lazyClassNamer;
-+    objc_hook_lazyClassNamer old = __atomic_exchange_n(&hook_lazyClassNamer, newValue ? newValue : default_lazyClassNamer, __ATOMIC_ACQ_REL);
-+    if (outOldValue) *outOldValue = old;
++    RUNTIME_LOCKED();
++    if (outOldValue) *outOldValue = __atomic_load_n(&hook_lazyClassNamer, __ATOMIC_RELAXED);
++    __atomic_store_n(&hook_lazyClassNamer, newValue ? newValue : default_lazyClassNamer, __ATOMIC_RELEASE);
  }
  
  Class objc_hook_lookup_class(const char *name) {
