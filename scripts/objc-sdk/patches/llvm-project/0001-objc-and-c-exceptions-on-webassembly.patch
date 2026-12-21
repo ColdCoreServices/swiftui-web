@@ -1,5 +1,5 @@
 diff --git a/clang/lib/CodeGen/CGException.cpp b/clang/lib/CodeGen/CGException.cpp
-index ad138b987..907add406 100644
+index ad138b987..3929f148a 100644
 --- a/clang/lib/CodeGen/CGException.cpp
 +++ b/clang/lib/CodeGen/CGException.cpp
 @@ -135,6 +135,10 @@ static const EHPersonality &getCPersonality(const TargetInfo &Target,
@@ -24,8 +24,56 @@ index ad138b987..907add406 100644
  
    switch (L.ObjCRuntime.getKind()) {
    case ObjCRuntime::FragileMacOSX:
+@@ -1493,15 +1501,33 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
+   // Leave the finally catch-all.
+   EHCatchScope &catchScope = cast<EHCatchScope>(*CGF.EHStack.begin());
+   llvm::BasicBlock *catchBB = catchScope.getHandler(0).Block;
++  // libobjc-wasm: under WebAssembly exceptions the catch-all handler runs in a catchpad, and code there must carry
++  // the pad's funclet; the handler leaves it with catchret so the @finally body runs once, as normal code.
++  llvm::BasicBlock *WasmDispatchBlock =
++      EHPersonality::get(CGF).isWasmPersonality() && catchScope.hasEHBranches()
++          ? catchScope.getCachedEHDispatchBlock()
++          : nullptr;
+ 
+   CGF.popCatchScope();
+ 
++  // popCatchScope emits the catchswitch into the dispatch block, so read the pad only now.
++  llvm::CatchPadInst *WasmCatchPad = nullptr;
++  if (WasmDispatchBlock) {
++    auto *CatchSwitch =
++        cast<llvm::CatchSwitchInst>(WasmDispatchBlock->getFirstNonPHIIt());
++    WasmCatchPad = cast<llvm::CatchPadInst>(
++        (*CatchSwitch->handler_begin())->getFirstNonPHIIt());
++  }
++
+   // If there are any references to the catch-all block, emit it.
+   if (catchBB->use_empty()) {
+     delete catchBB;
+   } else {
+     CGBuilderTy::InsertPoint savedIP = CGF.Builder.saveAndClearIP();
+     CGF.EmitBlock(catchBB);
++    llvm::Instruction *OuterFuncletPad = CGF.CurrentFuncletPad;
++    if (WasmCatchPad)
++      CGF.CurrentFuncletPad = WasmCatchPad;
+ 
+     llvm::Value *exn = nullptr;
+ 
+@@ -1520,6 +1546,13 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
+     // Tell the cleanups in the finally block that we're do this for EH.
+     CGF.Builder.CreateFlagStore(true, ForEHVar);
+ 
++    if (WasmCatchPad) {
++      llvm::BasicBlock *LeftPad = CGF.createBasicBlock("finally.catchret");
++      CGF.Builder.CreateCatchRet(WasmCatchPad, LeftPad);
++      CGF.CurrentFuncletPad = OuterFuncletPad;
++      CGF.EmitBlock(LeftPad);
++    }
++
+     // Thread a jump through the finally cleanup.
+     CGF.EmitBranchThroughCleanup(RethrowDest);
+ 
 diff --git a/clang/lib/CodeGen/CGObjCRuntime.cpp b/clang/lib/CodeGen/CGObjCRuntime.cpp
-index 6e2f32022..e0cd53277 100644
+index 6e2f32022..67b2fb09d 100644
 --- a/clang/lib/CodeGen/CGObjCRuntime.cpp
 +++ b/clang/lib/CodeGen/CGObjCRuntime.cpp
 @@ -23,6 +23,7 @@
@@ -36,32 +84,7 @@ index 6e2f32022..e0cd53277 100644
  #include "llvm/Support/SaveAndRestore.h"
  
  using namespace clang;
-@@ -135,6 +136,24 @@ namespace {
-         CGF.EmitNounwindRuntimeCall(Fn);
-     }
-   };
-+
-+  /// libobjc-wasm: a @finally body under WebAssembly exceptions, emitted once on the normal path and once in
-+  /// the cleanup pad of the exception path, so that each copy's calls carry that path's funclet.
-+  struct PerformWasmFinally final : EHScopeStack::Cleanup {
-+    const Stmt *Body;
-+    PerformWasmFinally(const Stmt *Body) : Body(Body) {}
-+
-+    void Emit(CodeGenFunction &CGF, Flags flags) override {
-+      // The body may hold cleanups of its own, which reuse the destination slot of the normal path.
-+      llvm::Value *SavedCleanupDest = nullptr;
-+      if (!flags.isForEHCleanup())
-+        SavedCleanupDest = CGF.Builder.CreateLoad(CGF.getNormalCleanupDestSlot(), "cleanup.dest.saved");
-+      CGF.EmitStmt(Body);
-+      if (SavedCleanupDest && CGF.HaveInsertPoint())
-+        CGF.Builder.CreateStore(SavedCleanupDest, CGF.getNormalCleanupDestSlot());
-+      CGF.EnsureInsertPoint();
-+    }
-+  };
- }
- 
- void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
-@@ -147,13 +166,19 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+@@ -147,7 +148,9 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
    if (S.getNumCatchStmts())
      Cont = CGF.getJumpDestInCurrentScope("eh.cont");
  
@@ -71,19 +94,8 @@ index 6e2f32022..e0cd53277 100644
 +  bool useFunclets = EHPersonality::get(CGF).usesFuncletPads() && !useWasmCatchPad;
  
    CodeGenFunction::FinallyInfo FinallyInfo;
--  if (!useFunclets)
-+  if (!useFunclets && !useWasmCatchPad)
-     if (const ObjCAtFinallyStmt *Finally = S.getFinallyStmt())
-       FinallyInfo.enter(CGF, Finally->getFinallyBody(),
-                         beginCatchFn, endCatchFn, exceptionRethrowFn);
-+  if (useWasmCatchPad)
-+    if (const ObjCAtFinallyStmt *Finally = S.getFinallyStmt())
-+      CGF.EHStack.pushCleanup<PerformWasmFinally>(NormalAndEHCleanup,
-+                                                  Finally->getFinallyBody());
- 
-   SmallVector<CatchHandler, 8> Handlers;
- 
-@@ -213,8 +238,25 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+   if (!useFunclets)
+@@ -213,8 +216,25 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
    CGF.EmitStmt(S.getTryBody());
  
    // Leave the try.
@@ -110,7 +122,7 @@ index 6e2f32022..e0cd53277 100644
  
    // Remember where we were.
    CGBuilderTy::InsertPoint SavedIP = CGF.Builder.saveAndClearIP();
-@@ -225,6 +267,10 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+@@ -225,6 +245,10 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
  
      CodeGenFunction::LexicalScope Cleanups(CGF, Handler.Body->getSourceRange());
      SaveAndRestore RevertAfterScope(CGF.CurrentFuncletPad);
@@ -121,7 +133,7 @@ index 6e2f32022..e0cd53277 100644
      if (useFunclets) {
        llvm::BasicBlock::iterator CPICandidate =
            Handler.Block->getFirstNonPHIIt();
-@@ -272,12 +318,27 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+@@ -272,6 +296,19 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
      CGF.EmitBranchThroughCleanup(Cont);
    }
  
@@ -141,12 +153,3 @@ index 6e2f32022..e0cd53277 100644
    // Go back to the try-statement fallthrough.
    CGF.Builder.restoreIP(SavedIP);
  
-   // Pop out of the finally.
--  if (!useFunclets && S.getFinallyStmt())
-+  if (!useFunclets && !useWasmCatchPad && S.getFinallyStmt())
-     FinallyInfo.exit(CGF);
-+  if (useWasmCatchPad && S.getFinallyStmt())
-+    CGF.PopCleanupBlock();
- 
-   if (Cont.isValid())
-     CGF.EmitBlock(Cont.getBlock());
