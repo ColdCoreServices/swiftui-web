@@ -250,8 +250,10 @@ final class TestSceneDelegate: UIResponder, UIWindowSceneDelegate {
         return window
     }
 
-    /// Measured on iOS with simflow's ControlsApp: a root controller that makes another the
-    /// window's root from its own `viewWillAppear` still gets `viewDidAppear`, and so does the new root.
+    /// Measured on iOS with simflow's ControlsApp and on iOS 26.5: a root controller that makes
+    /// another the window's root from its own `viewWillAppear` still gets `viewDidAppear`, and so
+    /// does the new root; the replaced root's view stays in the window behind the new root's, so a
+    /// touch reaches the new root.
     @Test func aRootThatForwardsAsItAppearsStillFinishesAppearing() {
         let scene = UIKitScene.shared
         defer { scene.removeAllWindows() }
@@ -266,6 +268,8 @@ final class TestSceneDelegate: UIResponder, UIWindowSceneDelegate {
         #expect(forwarding.viewIfLoaded?.window === window)
         scene.layout(in: CGSize(width: 320, height: 480))
         #expect(forwarding.viewIfLoaded?.window === window)
+        #expect(window.subviews.last === forwarding.successor.view)
+        #expect(window.hitTest(CGPoint(x: 160, y: 240), with: nil) === forwarding.successor.view)
     }
 
     final class LoadingForwardingRoot: AppearanceRecorder {

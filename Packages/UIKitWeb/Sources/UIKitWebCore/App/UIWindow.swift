@@ -88,16 +88,22 @@ open class UIWindow: UIView {
         let joined = UIKitScene.shared.windows.contains(where: { $0 === self })
         let wasRoot = rootViewController === controller
         if joined { controller.beginAppearanceTransition(true, animated: false) }
-        addSubview(view)
+        let replacedByItsAppearance = wasRoot && rootViewController !== controller
+        if replacedByItsAppearance, let current = rootViewController?.viewIfLoaded, current.superview === self {
+            insertSubview(view, belowSubview: current)
+        } else {
+            addSubview(view)
+        }
         guard joined else { return }
         controller.pendingAppearance = true
-        if wasRoot, rootViewController !== controller { replacedWhileAppearing.append(controller) }
+        if replacedByItsAppearance { replacedWhileAppearing.append(controller) }
     }
 
     /// Roots set on a window already in the scene that made another controller the root from
-    /// their own `viewWillAppear`: iOS keeps their view in the window and still sends them
-    /// `viewDidAppear` (measured with simflow's ControlsApp), which the walk from the current root
-    /// would never reach. A root set before the window joins the scene is not measured.
+    /// their own `viewWillAppear`: iOS keeps their view in the window, behind the new root's so
+    /// touches reach the new root, and still sends them `viewDidAppear` (measured with simflow's
+    /// ControlsApp and on iOS 26.5), which the walk from the current root would never reach. A root
+    /// set before the window joins the scene is not measured.
     private var replacedWhileAppearing: [UIViewController] = []
 
     /// Called by the scene when the window joins it: the root controller appears.
