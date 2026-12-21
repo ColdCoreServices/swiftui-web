@@ -93,6 +93,10 @@ import Foundation
         let stepper = UIStepper()
         stepper.frame.origin = CGPoint(x: 16, y: 16)
         stepper.addAction(UIAction { _ in stepper.removeFromSuperview() }, for: .valueChanged)
+        var ends: [String] = []
+        stepper.addAction(UIAction { _ in ends.append("up inside") }, for: .touchUpInside)
+        stepper.addAction(UIAction { _ in ends.append("up outside") }, for: .touchUpOutside)
+        stepper.addAction(UIAction { _ in ends.append("cancel") }, for: .touchCancel)
         _ = window(with: stepper)
 
         scene.pointerDown(at: CGPoint(x: 16 + 70, y: 32), type: .touch, time: 0)
@@ -101,5 +105,64 @@ import Foundation
         _ = scene.advanceFrame(elapsed: 1)
         #expect(stepper.value == 1)
         #expect(!stepper.isHighlighted && !stepper.isTracking)
+        #expect(ends.isEmpty, "\(ends)")
+    }
+
+    /// The end reaches a control above the hit view, as `touchesEnded` would have: a button whose
+    /// own subview took the hit stops its press.
+    @Test func aControlStopsItsPressWhenItsSubviewTookTheHit() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let button = UIButton(frame: CGRect(x: 0, y: 0, width: 100, height: 44))
+        button.addSubview(UIView(frame: button.bounds))
+        button.addAction(UIAction { _ in button.removeFromSuperview() }, for: .touchDown)
+        _ = window(with: button)
+
+        scene.pointerDown(at: CGPoint(x: 50, y: 22), type: .touch, time: 0)
+        #expect(button.superview == nil && button.isTracking)
+        scene.pointerUp(at: CGPoint(x: 50, y: 22), time: 0.1)
+        #expect(!button.isTracking && !button.isHighlighted)
+    }
+
+    final class TrackingLog: UIControl {
+        var calls: [String] = []
+        override func endTracking(_ touch: UITouch?, with event: UIEvent?) { calls.append("end") }
+        override func cancelTracking(with event: UIEvent?) { calls.append(event == nil ? "cancel, no event" : "cancel") }
+    }
+
+    /// A control that left its window hears its tracking end through `cancelTracking(with: nil)`,
+    /// Apple's documented call for a view removed from its window.
+    @Test func aControlThatLeftItsWindowCancelsItsTracking() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let control = TrackingLog(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        control.addAction(UIAction { _ in control.removeFromSuperview() }, for: .touchDown)
+        _ = window(with: control)
+
+        scene.pointerDown(at: CGPoint(x: 50, y: 50), type: .touch, time: 0)
+        scene.pointerUp(at: CGPoint(x: 50, y: 50), time: 0.1)
+        #expect(control.calls == ["cancel, no event"])
+    }
+
+    /// Unmeasured on iOS, so this keeps what the fork did before: a view that leaves its window
+    /// after its `touchesBegan`, here when a tap that cancels no touches removes its container at
+    /// the lift, still hears `touchesEnded`.
+    @Test func aControlRemovedAtTheLiftStillEndsItsPress() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 200))
+        let dismiss = UITapGestureRecognizer { [weak container] _ in container?.removeFromSuperview() }
+        dismiss.cancelsTouchesInView = false
+        container.addGestureRecognizer(dismiss)
+        let button = UIButton(frame: CGRect(x: 16, y: 16, width: 100, height: 44))
+        var ends: [String] = []
+        button.addAction(UIAction { _ in ends.append("up inside") }, for: .touchUpInside)
+        container.addSubview(button)
+        _ = window(with: container)
+
+        scene.pointerDown(at: CGPoint(x: 40, y: 30), type: .touch, time: 0)
+        scene.pointerUp(at: CGPoint(x: 40, y: 30), time: 0.1)
+        #expect(container.superview == nil)
+        #expect(ends == ["up inside"])
     }
 }

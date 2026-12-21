@@ -13,8 +13,10 @@ final class TouchRouter {
     func dropActiveTouch() {
         activeTouch = nil
         activeEvent = nil
+        leftWindowInBegan = false
     }
     private var activeEvent: UIEvent?
+    private var leftWindowInBegan = false
     private var lastTapTime: Double = 0
     private var lastTapLocation = CGPoint.zero
 
@@ -47,8 +49,11 @@ final class TouchRouter {
         for recognizer in recognizers { recognizer.outcomeThisTouch = nil; recognizer.deferredState = nil }
         for recognizer in recognizers { recognizer.touchesBegan([touch], with: event) }
         Self.arbitrate(recognizers)
+        leftWindowInBegan = false
         if !recognizers.contains(where: { $0.hasRecognized && $0.cancelsTouchesInView }) {
+            let wasInWindow = hit?.window != nil
             hit?.touchesBegan([touch], with: event)
+            leftWindowInBegan = wasInWindow && hit?.window == nil
         }
         // A press outside the first responder ends its editing (one on its input accessory,
         // the toolbar above the keyboard, does not).
@@ -104,9 +109,10 @@ final class TouchRouter {
             if !recognized {
                 if nowRecognized {
                     touch.view?.touchesCancelled([touch], with: event)
-                } else if let view = touch.view, view.window == nil {
-                    // iOS sends a view that removed itself in touchesBegan no touchesEnded when the finger lifts
-                    // (measured with simflow's ControlsApp); a control there still has to stop its press.
+                } else if leftWindowInBegan, let view = touch.view, view.window == nil {
+                    // iOS sends a view that left its window during its touchesBegan no touchesEnded when the finger
+                    // lifts (measured with simflow's ControlsApp). A view that leaves later is unmeasured and still
+                    // hears touchesEnded below.
                     view.pressDidEndOutsideWindow()
                 } else {
                     touch.view?.touchesEnded([touch], with: event)
@@ -116,6 +122,7 @@ final class TouchRouter {
         for recognizer in touch.gestureRecognizers ?? [] { recognizer.hasRecognizedThisFrame = false; recognizer.outcomeThisTouch = nil; recognizer.deferredState = nil }
         activeTouch = nil
         activeEvent = nil
+        leftWindowInBegan = false
         UIKitScene.shared.setNeedsFrame()
     }
 }

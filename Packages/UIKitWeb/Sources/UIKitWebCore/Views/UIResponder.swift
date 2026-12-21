@@ -222,6 +222,11 @@ open class UIResponder: UIResponderBase {
     open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesEnded(touches, with: event) }
     open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
 
+    /// The finger lifted after the view that took the press left its window during its
+    /// `touchesBegan`: it gets no `touchesEnded`, so this takes that call's path up the chain, and
+    /// a control there stops its press with no action sent.
+    func pressDidEndOutsideWindow() { next?.pressDidEndOutsideWindow() }
+
     // MARK: Motion and remote control (the default forwards to the next responder; a page is
     // told of no shake or media key, so these run only when an app calls them)
 

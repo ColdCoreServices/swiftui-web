@@ -324,9 +324,11 @@ open class UIControl: UIView {
     override func pressDidEndOutsideWindow() {
         longPressTimer?.cancel()
         longPressTimer = nil
+        let wasTracking = isTracking
         isTracking = false
         isHighlighted = false
         isTouchInside = false
+        if wasTracking { cancelTracking(with: nil) }
     }
 
     override open var accessibilityTraits: UIAccessibilityTraits {
