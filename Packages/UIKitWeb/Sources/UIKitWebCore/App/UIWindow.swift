@@ -86,11 +86,12 @@ open class UIWindow: UIView {
         view.frame = bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         let joined = UIKitScene.shared.windows.contains(where: { $0 === self })
+        let wasRoot = rootViewController === controller
         if joined { controller.beginAppearanceTransition(true, animated: false) }
         addSubview(view)
         guard joined else { return }
         controller.pendingAppearance = true
-        if rootViewController !== controller { replacedWhileAppearing.append(controller) }
+        if wasRoot, rootViewController !== controller { replacedWhileAppearing.append(controller) }
     }
 
     /// Roots set on a window already in the scene that made another controller the root from
@@ -109,9 +110,10 @@ open class UIWindow: UIView {
     /// After the first layout of a joined window, controllers that were about to appear did.
     func completePendingAppearances() {
         completeAppearances(from: rootViewController)
-        // A replaced root stays one of the window's roots while its view is here and it has no
-        // parent, so what it presents appears too; once a container adopts it, the container's
-        // own appearance completes it, and a second walk here would send viewDidAppear twice.
+        // A replaced root stays one of the window's roots until a container adopts it or its view
+        // first leaves the window, so what it presents meanwhile appears too; once a container
+        // adopts it, the container's own appearance completes it, and a second walk here would
+        // send viewDidAppear twice.
         replacedWhileAppearing.removeAll { $0.parent != nil || $0.viewIfLoaded?.window !== self }
         for controller in replacedWhileAppearing { completeAppearances(from: controller) }
     }

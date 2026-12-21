@@ -263,6 +263,33 @@ final class TestSceneDelegate: UIResponder, UIWindowSceneDelegate {
         #expect(window.rootViewController === forwarding.successor)
         #expect(forwarding.successor.events == ["will appear", "did appear"])
         #expect(forwarding.events == ["will appear", "did appear"])
+        #expect(forwarding.viewIfLoaded?.window === window)
+        scene.layout(in: CGSize(width: 320, height: 480))
+        #expect(forwarding.viewIfLoaded?.window === window)
+    }
+
+    final class LoadingForwardingRoot: AppearanceRecorder {
+        let successor = AppearanceRecorder()
+        weak var target: UIWindow?
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            target?.rootViewController = successor
+        }
+    }
+
+    /// Unmeasured on iOS, so this keeps what the fork did before: a root that makes another the
+    /// root from its `viewDidLoad`, before its appearance begins, hears no `viewDidAppear`.
+    @Test func aRootThatForwardsAsItLoadsGetsNoAppearanceWalk() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let window = visibleWindow()
+        let loading = LoadingForwardingRoot()
+        loading.target = window
+        window.rootViewController = loading
+        scene.layout(in: CGSize(width: 320, height: 480))
+        #expect(window.rootViewController === loading.successor)
+        #expect(loading.successor.events == ["will appear", "did appear"])
+        #expect(loading.events == ["will appear"], "\(loading.events)")
     }
 
     /// What the replaced root presents from its `viewDidAppear` appears too, and a replaced root
