@@ -11,8 +11,7 @@ parts="$OUT/parts"
 rm -rf "$parts" && mkdir -p "$parts/objc-headers/include"
 # Do not point SWIFT_OBJC_WASM_RUNTIME at the libobjc build: libobjc compiles with the clang this build-script run
 # makes, so it does not exist yet, and the stdlib needs only its headers.
-cp -R "$OBJC/runtime/include/objc" "$OBJC/runtime/include/Block" "$OBJC/runtime/include/_stdlib_shims" \
-  "$parts/objc-headers/include/"
+cp -R "$OBJC/runtime/include/." "$parts/objc-headers/include/"
 SWIFT_OBJC_WASM_RUNTIME="$parts/objc-headers" run_build_script --build-wasm-stdlib --skip-test-wasm-stdlib
 
 sysroot="$BUILD_ROOT/wasi-sysroot/$CLANG_TRIPLE/sysroot"

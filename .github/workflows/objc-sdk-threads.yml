@@ -7,6 +7,8 @@ name: objc-sdk-threads
 # release objc-sdk-threads-<tag>-<revision>.
 on:
   push:
+    # Keep branches next to paths: without it a tag push runs both jobs, because GitHub skips path filters for tags.
+    branches: ['**']
     paths:
       - scripts/objc-sdk/**
       - scripts/apt-install.sh
@@ -30,7 +32,7 @@ on:
         type: string
         default: "1"
 permissions:
-  contents: write
+  contents: read
 concurrency:
   # A push cancels the build of an earlier push to the same branch, never a Run workflow that publishes.
   group: objc-sdk-threads-${{ github.event_name }}-${{ github.ref }}
@@ -61,7 +63,8 @@ jobs:
       - name: Tools and the Swift 6.3.3 toolchain that builds the compilers
         run: scripts/objc-sdk/linux/deps.sh
         env:
-          GH_TOKEN: ${{ github.token }}
+          # deps.sh uses the token only to look for an existing release before a publishing run.
+          GH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.token || '' }}
       - name: Compiler cache of an earlier run
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -86,19 +89,22 @@ jobs:
       - name: The Linux bundle
         run: scripts/objc-sdk/threads/bundle.sh linux-x86_64
       - name: The Linux bundle stands alone and builds and runs the test programs and the Swift package
+        timeout-minutes: 45
         run: scripts/objc-sdk/threads/check.sh linux-x86_64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: objc-sdk-threads-wasm-half
           path: /work/out/wasm-half.tar.gz
+          if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: objc-sdk-threads-linux-x86_64
           path: |
             /work/out/*-linux-x86_64.artifactbundle.tar.gz
             /work/out/*-linux-x86_64.artifactbundle.tar.gz.sha256
+          if-no-files-found: error
           compression-level: 0
           retention-days: 7
   macos:
@@ -106,16 +112,18 @@ jobs:
     needs: linux
     runs-on: macos-15
     timeout-minutes: 180
-    env:
-      WORK: ${{ github.workspace }}/../objc-sdk-work
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - name: Tools
+        # Do not put WORK under the checkout's parent with `..`: upload-artifact and cache reject a path with a `..`
+        # segment. The runner context, which holds the temp directory, is not available in jobs.<id>.env.
         run: |
           brew install ninja ccache
-          mkdir -p "$WORK/out"
-      - uses: actions/download-artifact@v4
+          work="$RUNNER_TEMP/objc-sdk-work"
+          mkdir -p "$work/out"
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: objc-sdk-threads-wasm-half
           path: ${{ env.WORK }}/out
@@ -139,22 +147,27 @@ jobs:
           key: objc-sdk-threads-macos-clang-${{ hashFiles('scripts/objc-sdk/patches/**') }}-${{ github.run_id }}
       - name: The Mac bundle
         run: MACOS_CLANG="$WORK/clang/clang-21" scripts/objc-sdk/threads/bundle.sh macos-arm64
-      - name: Swift 6.3.3, which drives the Swift package test
+      - name: Swift, which drives the Swift package test
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/swiftly.pkg" https://download.swift.org/swiftly/darwin/swiftly.pkg
-          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
+          . scripts/objc-sdk/common.sh
+          pkg="$RUNNER_TEMP/swiftly-$SWIFTLY_VERSION.pkg"
+          curl -fsSL --retry 3 -o "$pkg" "https://download.swift.org/swiftly/darwin/swiftly-$SWIFTLY_VERSION.pkg"
+          echo "$SWIFTLY_MACOS_PKG_SHA256  $pkg" | shasum -a 256 -c -
+          installer -pkg "$pkg" -target CurrentUserHomeDirectory
           ~/.swiftly/bin/swiftly init --quiet-shell-followup --assume-yes --skip-install
           . ~/.swiftly/env.sh
-          swiftly install 6.3.3 --use --assume-yes
+          swiftly install "$SWIFT_VERSION" --use --assume-yes
           echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
       - name: The Mac bundle builds and runs the test programs and the Swift package
+        timeout-minutes: 45
         run: scripts/objc-sdk/threads/check.sh macos-arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: objc-sdk-threads-macos-arm64
           path: |
             ${{ env.WORK }}/out/*-macos-arm64.artifactbundle.tar.gz
             ${{ env.WORK }}/out/*-macos-arm64.artifactbundle.tar.gz.sha256
+          if-no-files-found: error
           compression-level: 0
           retention-days: 7
   release:
@@ -162,12 +175,14 @@ jobs:
     needs: [linux, macos]
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
-    env:
-      WORK: ${{ github.workspace }}/../objc-sdk-work
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - name: Work directory
+        run: echo "WORK=$RUNNER_TEMP/objc-sdk-work" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: objc-sdk-threads-*-*64
           path: ${{ env.WORK }}/out

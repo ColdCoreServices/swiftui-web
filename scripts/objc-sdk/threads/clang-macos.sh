@@ -4,7 +4,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 patch="$(cd "$(dirname "${1:?usage: clang-macos.sh <clang.patch> <out-dir>}")" && pwd)/$(basename "$1")"
 out="${2:?usage: clang-macos.sh <clang.patch> <out-dir>}"
 export VARIANT=threads
-. "$here/../linux/common.sh"
+. "$here/../common.sh"
 
 src="$WORK/llvm-project"
 build="$WORK/clang-build"

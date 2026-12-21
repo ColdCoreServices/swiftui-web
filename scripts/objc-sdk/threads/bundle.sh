@@ -3,7 +3,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 host="${1:?usage: bundle.sh <linux-x86_64|macos-arm64>}"
 export VARIANT=threads
-. "$here/../linux/common.sh"
+if [ "$host" = linux-x86_64 ]; then
+  . "$here/../linux/common.sh"
+else
+  . "$here/../common.sh"
+fi
 
 half="$OUT/wasm-half"
 [ -d "$half/$TRIPLE" ] || fail "$half/$TRIPLE is missing; run wasm-half.sh, or unpack its wasm-half.tar.gz in $OUT"
@@ -19,6 +23,7 @@ case "$host" in
     use_stock_toolchain
     install_linux_host_tools
     host_tools="linux-x86_64, built from $SWIFT_TAG with swift-objc-wasm's and this repository's patches"
+    stock_tools="stock driver and its libraries: swift.org $SWIFT_TAG for debian12"
     ;;
   macos-arm64)
     : "${MACOS_CLANG:?the Mac bundle needs MACOS_CLANG, the clang-21 that clang-macos.sh builds}"
@@ -38,6 +43,7 @@ case "$host" in
     rm -f "$USR/bin/clang-21"
     cp "$MACOS_CLANG" "$USR/bin/clang-21"
     host_tools="macos-arm64, swift-objc-wasm $OBJC_TAG's, with clang-21 rebuilt with this repository's clang patch"
+    stock_tools=""
     ;;
   *) fail "the host must be linux-x86_64 or macos-arm64, not $host" ;;
 esac
@@ -60,6 +66,7 @@ cp "$half/LICENSE.txt" "$half/NOTICE.txt" "$half/THIRD_PARTY_NOTICES.md" "$BUNDL
   echo "swift-objc-wasm $OBJC_TAG ($OBJC_COMMIT) with this repository's patches, sha256 $(cat "$OBJC_SDK_SCRIPTS"/patches/*/*.patch | sha256_of | cut -d' ' -f1)"
   echo "built by ${GITHUB_REPOSITORY:-a local run} at ${GITHUB_SHA:-an unknown commit}"
   echo "host tools: $host_tools"
+  if [ -n "$stock_tools" ]; then echo "$stock_tools"; fi
 } > "$BUNDLE/VERSION"
 
 rm -f "$TAR" "$TAR.sha256"

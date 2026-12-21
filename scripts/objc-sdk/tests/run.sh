@@ -40,13 +40,8 @@ for src in "$here"/*.c "$here"/*.cpp "$here"/*.m "$here"/*.mm; do
     -o "$out/$name.wasm" 2> "$out/$name.err"; then
     echo "FAIL $name: link: $(grep -m3 error "$out/$name.err" | tr '\n' ' ')"; status=1; continue
   fi
-  "$wasmtime" run -W exceptions=y,threads=y,shared-memory=y -S threads=y "$out/$name.wasm" > "$out/$name.out" 2>&1 &
-  pid=$!
-  ( sleep "${TEST_SECONDS:-120}"; kill -9 "$pid" 2>/dev/null ) &
-  watchdog=$!
   rc=0
-  wait "$pid" || rc=$?
-  kill "$watchdog" 2>/dev/null || true
+  "$here/wasm-run.sh" "$wasmtime" "$out/$name.wasm" > "$out/$name.out" 2>&1 || rc=$?
   if [ "$rc" = 0 ]; then
     echo "PASS $name: $(tail -1 "$out/$name.out")"
   else

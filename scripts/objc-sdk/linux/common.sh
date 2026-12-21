@@ -1,49 +1,7 @@
-: "${WORK:?}" "${OBJC_TAG:?}" "${OBJC_COMMIT:?}" "${OBJC_SHA256:?}" "${REVISION:?}"
+. "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 
-fail() {
-  echo "objc-sdk-linux: $*" >&2
-  exit 1
-}
-
-[[ "$OBJC_TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || fail "OBJC_TAG must look like v0.1.8, not $OBJC_TAG"
-[[ "$OBJC_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "OBJC_COMMIT must be a full commit id of 40 hex digits, not $OBJC_COMMIT"
-[[ "$OBJC_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "OBJC_SHA256 must be a sha256 of 64 hex digits, not $OBJC_SHA256"
-[[ "$REVISION" =~ ^[0-9]+$ ]] || fail "REVISION must be a number, not $REVISION"
-
-SWIFT_VERSION=6.3.3
-SWIFT_TAG="swift-$SWIFT_VERSION-RELEASE"
-SWIFT_SCHEME=release/6.3
-UPSTREAM_SDK_ID="${SWIFT_TAG}_wasm-objc"
-SWIFTLY_VERSION=1.2.0
-SWIFTLY_SHA256=0b26b568811404374c7d7f07276b6aad4145db5d1893a45f307de6a94ca8d9c3
-
-VARIANT="${VARIANT:-}"
-case "$VARIANT" in
-  "")
-    SDK_ID="$UPSTREAM_SDK_ID"
-    TRIPLE=wasm32-unknown-wasip1
-    RELEASE_TAG="objc-sdk-linux-${OBJC_TAG#v}-$REVISION"
-    ;;
-  threads)
-    SDK_ID="${SWIFT_TAG}_wasm-objc-threads"
-    TRIPLE=wasm32-unknown-wasip1-threads
-    RELEASE_TAG="objc-sdk-threads-${OBJC_TAG#v}-$REVISION"
-    ;;
-  *) fail "VARIANT must be empty or threads, not $VARIANT" ;;
-esac
-# Do not use TRIPLE in sysroot paths or --target: the WASI sysroot's directories and clang use the short triple.
-CLANG_TRIPLE="${TRIPLE/-unknown-/-}"
-
-OBJC="$WORK/objc"
-SRC="$WORK/src"
-BUILD_ROOT="$SRC/build/objc-wasm"
 SWIFT_BUILD="$BUILD_ROOT/swift-linux-x86_64"
 LLVM_BUILD="$BUILD_ROOT/llvm-linux-x86_64"
-OUT="$WORK/out"
-BUNDLE="$OUT/$SDK_ID.artifactbundle"
-TAR="$BUNDLE.tar.gz"
-USR="$BUNDLE/$SDK_ID/$TRIPLE/swift.xctoolchain/usr"
-UPSTREAM_ASSET="https://github.com/iamcgn/swift-objc-wasm/releases/download/$OBJC_TAG/$UPSTREAM_SDK_ID.artifactbundle.tar.gz"
 
 # Do not add a library here to make check.sh pass unless bookworm's base system or the swift.org $SWIFT_VERSION
 # debian12 toolchain itself loads it: simflow's runners have those and run that toolchain, and a compiler that
@@ -51,8 +9,8 @@ UPSTREAM_ASSET="https://github.com/iamcgn/swift-objc-wasm/releases/download/$OBJ
 # The stock swift-driver, which the bundle ships, loads libncurses, libtinfo and libsqlite3.
 SYSTEM_LIBRARIES='^(linux-vdso|ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s|libuuid|libz|libncurses|libtinfo|libsqlite3)\.so(\.[0-9]+)*$'
 
-OBJC_SDK_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
+# Keep these exports out of ../common.sh: the Mac jobs source that file, and the swift proxy of the Mac's own swiftly
+# reads SWIFTLY_HOME_DIR, finds no config.json here and fails `swift sdk install`.
 export SWIFTLY_HOME_DIR="$WORK/swiftly"
 export SWIFTLY_BIN_DIR="$WORK/swiftly/bin"
 export SWIFTLY_TOOLCHAINS_DIR="$WORK/swiftly/toolchains"
@@ -68,10 +26,6 @@ use_stock_toolchain() {
   # from the directory of swiftc, swiftly's swiftc is a launcher with no lib directory beside it, and only
   # some of those places in AddSwift.cmake handle swiftly.
   export PATH="$STOCK_USR/bin:$PATH"
-}
-
-sha256_of() {
-  if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 
 is_loadable_elf() {
@@ -152,18 +106,26 @@ prepare_sources() {
     export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
     series="swift-objc-wasm $OBJC_TAG patch series${VARIANT:+ and the $VARIANT patches}"
     for repo in swift llvm-project; do
+      ours=()
+      if [ "$VARIANT" = threads ] && [ -d "$OBJC_SDK_SCRIPTS/patches/$repo" ]; then
+        ours=("$OBJC_SDK_SCRIPTS/patches/$repo"/*.patch)
+      fi
+      subject="$series"
+      if [ "${#ours[@]}" -gt 0 ]; then
+        subject+=", sha256 $(LC_ALL=C cat "${ours[@]}" | sha256_of | cut -c1-12)"
+      fi
       if [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse "$SWIFT_TAG^{commit}")" ]; then
         # Do not use `git am` here: swift/0001-0003 and llvm-project/0001 are plain `git diff` files with no mail
         # header, and `git am` stops on them with "Patch format detection failed."
         git -C "$repo" apply --3way "$OBJC/patches/$repo"/*.patch
-        if [ "$VARIANT" = threads ] && [ -d "$OBJC_SDK_SCRIPTS/patches/$repo" ]; then
-          git -C "$repo" apply --3way "$OBJC_SDK_SCRIPTS/patches/$repo"/*.patch
+        if [ "${#ours[@]}" -gt 0 ]; then
+          git -C "$repo" apply --3way "${ours[@]}"
         fi
         git -C "$repo" add -A
-        git -C "$repo" commit --quiet -m "$series"
+        git -C "$repo" commit --quiet -m "$subject"
       fi
-      [ "$(git -C "$repo" log -1 --format=%s)" = "$series" ] ||
-        fail "$SRC/$repo holds another build's patches, not \"$series\"; remove $SRC and build again"
+      [ "$(git -C "$repo" log -1 --format=%s)" = "$subject" ] ||
+        fail "$SRC/$repo holds another build's patches, not \"$subject\"; remove $SRC and build again"
     done
   )
   python3 "$OBJC/toolchain/apply-patches.py" "$SRC"

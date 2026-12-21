@@ -3,7 +3,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 host="${1:?usage: check.sh <linux-x86_64|macos-arm64>}"
 export VARIANT=threads
-. "$here/../linux/common.sh"
+if [ "$host" = linux-x86_64 ]; then
+  . "$here/../linux/common.sh"
+else
+  . "$here/../common.sh"
+fi
 
 case "$host" in
   linux-x86_64)
@@ -46,5 +50,8 @@ package="$OBJC_SDK_SCRIPTS/tests/swift"
 scratch="$OUT/swift-test-build"
 swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release
 program="$(swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release --show-bin-path)/ThreadsSmoke.wasm"
-"$wasmtime" run -W exceptions=y,threads=y,shared-memory=y -S threads=y "$program"
+if ! "$OBJC_SDK_SCRIPTS/tests/wasm-run.sh" "$wasmtime" "$program"; then
+  echo "FAIL ThreadsSmoke"
+  exit 1
+fi
 echo "PASS ThreadsSmoke: Swift with libobjc's locks on two threads"

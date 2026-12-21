@@ -2,7 +2,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 export VARIANT=threads
-. "$here/../linux/common.sh"
+. "$here/../common.sh"
 
 build_host=linux-x86_64
 pkg="$BUILD_ROOT/wasmswiftsdk-$build_host/Toolchains/$TRIPLE/usr/lib/swift_static"
