@@ -45,7 +45,7 @@ outside_libraries() {
     if [ "$path" = "not" ]; then
       echo "needs $name, and nothing provides it"
     elif [[ "$path" != "$root"/* ]] && [[ ! "$name" =~ $SYSTEM_LIBRARIES ]]; then
-      echo "loads $name from ${path:-the system}, which SYSTEM_LIBRARIES in common.sh does not allow"
+      echo "loads $name from ${path:-the system}, which SYSTEM_LIBRARIES in linux/common.sh does not allow"
     fi
   done < <(ldd "$file")
 }
@@ -104,15 +104,17 @@ prepare_sources() {
 
     export GIT_AUTHOR_NAME=objc-sdk-linux GIT_AUTHOR_EMAIL=objc-sdk-linux@users.noreply.github.com
     export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-    series="swift-objc-wasm $OBJC_TAG patch series${VARIANT:+ and the $VARIANT patches}"
+    subject="swift-objc-wasm $OBJC_TAG patch series"
+    # Give both trees the digest of every patch here, not of patches/$repo: patches/swift-objc-wasm/0002 reaches swift
+    # through apply-stdlib-patches.py below, which skips a tree it has patched before, so only a changed subject
+    # stops an old tree from building with an edited patch.
+    if [ "$VARIANT" = threads ]; then
+      subject+=" and the threads patches, sha256 $(our_patches_sha256 | cut -c1-12)"
+    fi
     for repo in swift llvm-project; do
       ours=()
       if [ "$VARIANT" = threads ] && [ -d "$OBJC_SDK_SCRIPTS/patches/$repo" ]; then
         ours=("$OBJC_SDK_SCRIPTS/patches/$repo"/*.patch)
-      fi
-      subject="$series"
-      if [ "${#ours[@]}" -gt 0 ]; then
-        subject+=", sha256 $(LC_ALL=C cat "${ours[@]}" | sha256_of | cut -c1-12)"
       fi
       if [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse "$SWIFT_TAG^{commit}")" ]; then
         # Do not use `git am` here: swift/0001-0003 and llvm-project/0001 are plain `git diff` files with no mail
@@ -125,7 +127,7 @@ prepare_sources() {
         git -C "$repo" commit --quiet -m "$subject"
       fi
       [ "$(git -C "$repo" log -1 --format=%s)" = "$subject" ] ||
-        fail "$SRC/$repo holds another build's patches, not \"$subject\"; remove $SRC and build again"
+        fail "$SRC/$repo holds another build's patches, not \"$subject\"; run git -C $SRC/$repo reset --hard $SWIFT_TAG and git -C $SRC/$repo clean -fd, then build again"
     done
   )
   python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
@@ -139,7 +141,7 @@ prepare_sources() {
 # flags, and a compiler with assertions on stops on app code that the Mac bundle builds. Do not copy the rest: this
 # build has no AArch64 target, no Apple platform to skip and no macOS SDK, builds with the stock toolchain
 # (hosttools, no early driver), and turns off libedit, libxml2 and zstd so that no tool loads a library that
-# SYSTEM_LIBRARIES in common.sh does not allow. Keep SWIFT_BUILD_STDLIB_CXX_MODULE off while the host stdlib is
+# SYSTEM_LIBRARIES in linux/common.sh does not allow. Keep SWIFT_BUILD_STDLIB_CXX_MODULE off while the host stdlib is
 # off: on Linux its libstdcxx module map depends on the target swift-stdlib-linux, and CMake stops without it.
 # Keep --skip-build-linux, the Linux twin of COMMON_ARGS's --skip-build-osx: without it build-script asks ninja
 # for swift-test-stdlib-linux-x86_64, a target that CMake does not make while the stdlib flags are off.

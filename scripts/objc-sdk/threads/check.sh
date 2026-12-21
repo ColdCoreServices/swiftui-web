@@ -29,18 +29,20 @@ USR="$T/swift.xctoolchain/usr"
 if [ "$host" = linux-x86_64 ]; then
   use_stock_toolchain
   check_bundle_stands_alone
+else
+  check_macos_minimum "$USR/bin/clang-21"
 fi
 command -v swift >/dev/null || fail "check.sh needs swift $SWIFT_VERSION on PATH to build the Swift package test"
 
 tools="$OUT/wasmtime"
-if [ ! -x "$tools/$wasmtime_asset/wasmtime" ]; then
+wasmtime="$tools/$wasmtime_asset.extracted/$wasmtime_asset/wasmtime"
+if [ ! -x "$wasmtime" ]; then
   mkdir -p "$tools"
   curl -fsSL --retry 3 -o "$tools/$wasmtime_asset.tar.xz" \
     "https://github.com/bytecodealliance/wasmtime/releases/download/v44.0.0/$wasmtime_asset.tar.xz"
   echo "$wasmtime_sha256  $tools/$wasmtime_asset.tar.xz" | sha256_of -c -
-  tar -xJf "$tools/$wasmtime_asset.tar.xz" -C "$tools"
+  extract_whole "$tools/$wasmtime_asset.tar.xz" "$tools/$wasmtime_asset.extracted"
 fi
-wasmtime="$tools/$wasmtime_asset/wasmtime"
 
 "$OBJC_SDK_SCRIPTS/tests/run.sh" "$T" "$wasmtime"
 

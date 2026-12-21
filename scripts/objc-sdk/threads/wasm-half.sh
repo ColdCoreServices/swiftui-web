@@ -16,11 +16,15 @@ done
 
 up="$(upstream_bundle)"
 up_static="$up/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr/lib/swift_static"
+series="$(upstream_patch_series)"
+check_upstream_series "$up" "$series"
 
 T="$OUT/wasm-half/$TRIPLE"
 S="$T/swift.xctoolchain/usr/lib/swift_static"
 lib="$T/WASI.sdk/lib/$CLANG_TRIPLE"
 rm -rf "$OUT/wasm-half" && mkdir -p "$S"
+# bundle.sh checks the Mac tools' bundle against this; the Mac has no $OBJC checkout to read the patches from.
+echo "$series" > "$OUT/wasm-half/upstream-patch-series"
 
 # Remove build-script's libc++ headers from both include/c++ and include/$CLANG_TRIPLE/c++: its __config_site turns
 # exceptions off, and a copy left in either directory can shadow the exceptions build's headers.

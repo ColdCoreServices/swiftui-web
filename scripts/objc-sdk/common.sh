@@ -50,6 +50,34 @@ sha256_of() {
   if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 
+our_patches_sha256() { LC_ALL=C cat "$OBJC_SDK_SCRIPTS"/patches/*/*.patch | sha256_of | cut -d' ' -f1; }
+upstream_patch_series() { LC_ALL=C cat "$OBJC"/patches/*/*.patch | sha256_of | cut -d' ' -f1; }
+
+# Fails unless the swift-objc-wasm bundle at $1 names the patch series $2 in its VERSION. OBJC_SHA256 pins the bundle
+# and OBJC_COMMIT the patches, so new pins could otherwise pair that bundle's compiler with a standard library built
+# from other patches.
+check_upstream_series() {
+  grep -qxF "patch series sha256: $2" "$1/VERSION" ||
+    fail "the patches at $OBJC_COMMIT are not the ones the $OBJC_TAG bundle was built from (see its VERSION file)"
+}
+
+# Extracts the archive $1 into the directory $2 through a sibling directory that is renamed only after tar succeeds,
+# so an extraction cut off by Ctrl-C or a full disk never passes for a finished one.
+extract_whole() {
+  rm -rf "$2" "$2.partial" && mkdir -p "$2.partial" && tar -xf "$1" -C "$2.partial" && mv "$2.partial" "$2" ||
+    fail "cannot extract $1"
+}
+
+# The macOS release that swift-objc-wasm's Mac tools run on: build-script's DARWIN_DEPLOYMENT_VERSION_OSX for
+# release/6.3. A Mac tool built without it needs the macOS of the runner that built it.
+MACOS_DEPLOYMENT_TARGET=13.0
+check_macos_minimum() {
+  local minos
+  minos="$(vtool -show-build "$1" | awk '$1 == "minos" { print $2; exit }')"
+  [ "$minos" = "$MACOS_DEPLOYMENT_TARGET" ] ||
+    fail "$1 needs macOS ${minos:-of an unknown version}, not $MACOS_DEPLOYMENT_TARGET like swift-objc-wasm's Mac tools"
+}
+
 # Prints the directory of swift-objc-wasm's $OBJC_TAG bundle, downloaded, checked against OBJC_SHA256 and extracted
 # into a directory named by that checksum, so a pin change never reuses another release's extraction. Callers run it
 # as $(upstream_bundle), where set -e is off, so keep every step's `|| fail`.
@@ -61,7 +89,7 @@ upstream_bundle() {
       curl -fsSL --retry 3 -o "$tar" "$UPSTREAM_ASSET" || fail "cannot download $UPSTREAM_ASSET"
     fi
     echo "$OBJC_SHA256  $tar" | sha256_of -c - >&2 || fail "$UPSTREAM_ASSET does not match OBJC_SHA256"
-    rm -rf "$dir" && mkdir -p "$dir" && tar -xzf "$tar" -C "$dir" || fail "cannot extract $tar"
+    extract_whole "$tar" "$dir"
   fi
   echo "$dir/$UPSTREAM_SDK_ID.artifactbundle"
 }

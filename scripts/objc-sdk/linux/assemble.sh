@@ -12,9 +12,7 @@ tar -xzf "$OUT/upstream.tar.gz" -C "$OUT"
 rm "$OUT/upstream.tar.gz"
 [ -x "$USR/bin/swift-frontend" ] || fail "the $OBJC_TAG bundle has no compiler at $USR/bin, so its layout has changed"
 
-series="$(LC_ALL=C cat "$OBJC"/patches/*/*.patch | sha256sum | cut -d' ' -f1)"
-grep -qxF "patch series sha256: $series" "$BUNDLE/VERSION" ||
-  fail "the patches at $OBJC_COMMIT are not the ones the $OBJC_TAG bundle was built from (see its VERSION file)"
+check_upstream_series "$BUNDLE" "$(upstream_patch_series)"
 
 mac_tools="$(ls "$USR/bin")"
 rm -rf "${USR:?}/bin" "$USR/lib/swift/host" "$USR/lib/clang" "$USR/lib/swift/macosx" "$USR/lib/libzstd.1.dylib"

@@ -8,6 +8,10 @@ if [ "$host" = linux-x86_64 ]; then
 else
   . "$here/../common.sh"
 fi
+case "$host" in
+  linux-x86_64 | macos-arm64) ;;
+  *) fail "the host must be linux-x86_64 or macos-arm64, not $host" ;;
+esac
 
 half="$OUT/wasm-half"
 [ -d "$half/$TRIPLE" ] || fail "$half/$TRIPLE is missing; run wasm-half.sh, or unpack its wasm-half.tar.gz in $OUT"
@@ -28,6 +32,8 @@ case "$host" in
   macos-arm64)
     : "${MACOS_CLANG:?the Mac bundle needs MACOS_CLANG, the clang-21 that clang-macos.sh builds}"
     up="$(upstream_bundle)"
+    [ -f "$half/upstream-patch-series" ] || fail "$half has no upstream-patch-series; build it with this wasm-half.sh"
+    check_upstream_series "$up" "$(cat "$half/upstream-patch-series")"
     mac="$up/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr"
     [ -x "$mac/bin/swift-frontend" ] || fail "the $OBJC_TAG bundle has no compiler at $mac/bin, so its layout has changed"
     # Through tar, not cp -R: swift, swiftc and the other aliases are hard links to two binaries, and cp copies each.
@@ -40,7 +46,6 @@ case "$host" in
     host_tools="macos-arm64, swift-objc-wasm $OBJC_TAG's, with clang-21 rebuilt with this repository's clang patch"
     stock_tools=""
     ;;
-  *) fail "the host must be linux-x86_64 or macos-arm64, not $host" ;;
 esac
 
 cat > "$BUNDLE/info.json" <<JSON
@@ -58,7 +63,7 @@ JSON
 cp "$half/LICENSE.txt" "$half/NOTICE.txt" "$half/THIRD_PARTY_NOTICES.md" "$BUNDLE/"
 {
   echo "$SDK_ID: Swift SDK for $TRIPLE with Objective-C interop and WebAssembly exceptions"
-  echo "swift-objc-wasm $OBJC_TAG ($OBJC_COMMIT) with this repository's patches, sha256 $(cat "$OBJC_SDK_SCRIPTS"/patches/*/*.patch | sha256_of | cut -d' ' -f1)"
+  echo "swift-objc-wasm $OBJC_TAG ($OBJC_COMMIT) with this repository's patches, sha256 $(our_patches_sha256)"
   echo "built by ${GITHUB_REPOSITORY:-a local run} at ${GITHUB_SHA:-an unknown commit}"
   echo "host tools: $host_tools"
   if [ -n "$stock_tools" ]; then echo "$stock_tools"; fi
