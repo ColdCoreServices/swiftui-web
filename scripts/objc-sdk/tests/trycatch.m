@@ -2,9 +2,10 @@
 // @catch (id) catch anything, an exception no clause matches reaches an outer @try with each @finally run once on the
 // way, a bare @throw rethrows, @finally keeps Darwin's semantics (its locals and loops work on the exception path, a
 // throw from it replaces the exception in flight, a return from it discards that exception), @synchronized is left on
-// a throw, a thrown object outlives a pool popped while it unwinds, threads throw and rethrow their own exceptions at
-// once, and every thrown object is released once its handler ends. Each phase prints its name first, so a trap or a
-// hang names the phase that stopped.
+// a throw, a @try inside a @catch handler catches, rethrows and runs its @finally like any other, a thrown object
+// outlives a pool popped while it unwinds, threads throw and rethrow their own exceptions at once, and every thrown
+// object is released once its handler ends. Each phase prints its name first, so a trap or a hang names the phase
+// that stopped.
 #include <pthread.h>
 #include <stdio.h>
 #import <objc/NSObject.h>
@@ -216,6 +217,63 @@ static void synchronizedLeftOnThrow(void) {
     check(tookLock, "a throw out of @synchronized releases the lock for another thread");
 }
 
+/* Code after a nested @try's @finally, inside a handler, runs in the handler's catch pad; compiled without that pad,
+ * WebAssembly's EH preparation turns its calls into traps. */
+static void tryInsideHandler(void) {
+    int innerCode = 0, innerFinally = 0, afterInner = 0;
+    @try {
+        fail(22);
+    } @catch (Thrown *outer) {
+        @try {
+            fail(23);
+        } @catch (Thrown *inner) {
+            innerCode = inner.code;
+        } @finally {
+            innerFinally++;
+        }
+        afterInner = outer.code;
+    }
+    check(innerCode == 23 && innerFinally == 1 && afterInner == 22,
+          "a @try inside a @catch handler catches, runs its @finally once, and the handler goes on");
+
+    int outerFinally = 0, received = 0;
+    @try {
+        @try {
+            fail(24);
+        } @catch (Thrown *outer) {
+            @try {
+                fail(25);
+            } @catch (Thrown *inner) {
+                @throw;
+            }
+        } @finally {
+            outerFinally++;
+        }
+    } @catch (Thrown *thrown) {
+        received = thrown.code;
+    }
+    check(received == 25 && outerFinally == 1,
+          "@throw; from a @catch inside a handler reaches the outer @try, and the handler's @finally runs once");
+
+    int fromLock = 0, afterLock = 0;
+    @try {
+        fail(26);
+    } @catch (Thrown *outer) {
+        @try {
+            @synchronized(lock) { fail(27); }
+        } @catch (Thrown *inner) {
+            fromLock = inner.code;
+        }
+        afterLock = outer.code;
+    }
+    int tookLock = 0;
+    pthread_t other;
+    pthread_create(&other, NULL, takeLock, &tookLock);
+    pthread_join(other, NULL);
+    check(fromLock == 27 && afterLock == 26 && tookLock,
+          "a throw out of @synchronized inside a handler is caught there and releases the lock");
+}
+
 /* The pool that holds the thrown object's autorelease is popped by @finally while the exception unwinds: the
  * runtime's own reference keeps the object alive until its handler ends. */
 static void poolPoppedWhileUnwinding(void) {
@@ -289,6 +347,8 @@ int main(void) {
         finallySemantics();
         phase("synchronized");
         synchronizedLeftOnThrow();
+        phase("try inside a catch handler");
+        tryInsideHandler();
         phase("pool popped while unwinding");
         poolPoppedWhileUnwinding();
         phase("threads");

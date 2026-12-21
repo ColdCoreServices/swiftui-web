@@ -72,8 +72,25 @@ index ad138b987..3929f148a 100644
      // Thread a jump through the finally cleanup.
      CGF.EmitBranchThroughCleanup(RethrowDest);
  
+diff --git a/clang/lib/CodeGen/CGObjCMac.cpp b/clang/lib/CodeGen/CGObjCMac.cpp
+index faacfd43f..fe6ff001a 100644
+--- a/clang/lib/CodeGen/CGObjCMac.cpp
++++ b/clang/lib/CodeGen/CGObjCMac.cpp
+@@ -2976,9 +2976,9 @@ CGObjCCommonMac::EmitClassRefViaRuntime(CodeGenFunction &CGF,
+   ASTContext &ctx = CGF.CGM.getContext();
+   className = CGF.Builder.CreateBitCast(
+       className, CGF.ConvertType(ctx.getPointerType(ctx.CharTy.withConst())));
+-  llvm::CallInst *call = CGF.Builder.CreateCall(lookUpClassFn, className);
+-  call->setDoesNotThrow();
+-  return call;
++  // libobjc-wasm: as a runtime call, for the funclet bundle of a @catch handler
++  // around the class reference (see EmitAtSynchronizedStmt).
++  return CGF.EmitNounwindRuntimeCall(lookUpClassFn, className);
+ }
+ 
+ /*
 diff --git a/clang/lib/CodeGen/CGObjCRuntime.cpp b/clang/lib/CodeGen/CGObjCRuntime.cpp
-index 6e2f32022..67b2fb09d 100644
+index 6e2f32022..66121ba07 100644
 --- a/clang/lib/CodeGen/CGObjCRuntime.cpp
 +++ b/clang/lib/CodeGen/CGObjCRuntime.cpp
 @@ -23,6 +23,7 @@
@@ -153,3 +170,16 @@ index 6e2f32022..67b2fb09d 100644
    // Go back to the try-statement fallthrough.
    CGF.Builder.restoreIP(SavedIP);
  
+@@ -338,8 +375,10 @@ void CGObjCRuntime::EmitAtSynchronizedStmt(CodeGenFunction &CGF,
+   }
+   lock = CGF.Builder.CreateBitCast(lock, CGF.VoidPtrTy);
+ 
+-  // Acquire the lock.
+-  CGF.Builder.CreateCall(syncEnterFn, lock)->setDoesNotThrow();
++  // Acquire the lock. libobjc-wasm: as a runtime call, so that inside a
++  // @catch handler it carries the handler's funclet bundle; WebAssembly's EH
++  // preparation turns a call there without that bundle into unreachable.
++  CGF.EmitNounwindRuntimeCall(syncEnterFn, lock);
+ 
+   // Register an all-paths cleanup to release the lock.
+   CGF.EHStack.pushCleanup<CallSyncExit>(NormalAndEHCleanup, syncExitFn, lock);
