@@ -12,7 +12,8 @@ tar -xzf "$OUT/upstream.tar.gz" -C "$OUT"
 rm "$OUT/upstream.tar.gz"
 [ -x "$USR/bin/swift-frontend" ] || fail "the $OBJC_TAG bundle has no compiler at $USR/bin, so its layout has changed"
 
-check_upstream_series "$BUNDLE" "$(upstream_patch_series)"
+series="$(upstream_patch_series)"
+check_upstream_series "$BUNDLE" "$series"
 
 mac_tools="$(ls "$USR/bin")"
 rm -rf "${USR:?}/bin" "$USR/lib/swift/host" "$USR/lib/clang" "$USR/lib/swift/macosx" "$USR/lib/libzstd.1.dylib"
