@@ -1,8 +1,24 @@
 diff --git a/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp b/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
-index 5eb3f51d3..a0970113f 100644
+index 5eb3f51d3..9fe21a1da 100644
 --- a/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
 +++ b/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
-@@ -591,6 +591,16 @@ class ObjCARCOpt {
+@@ -580,7 +580,14 @@ class ObjCARCOpt {
+   void addOpBundleForFunclet(BasicBlock *BB,
+                              SmallVectorImpl<OperandBundleDef> &OpBundles) {
+     if (!BlockEHColors.empty()) {
+-      const ColorVector &CV = BlockEHColors.find(BB)->second;
++      // libobjc-wasm: colorEHFunclets colors only blocks reachable from the
++      // entry, and this pass also inserts calls into unreachable ones, which
++      // WinEHPrepare deletes; reading their missing entry would read past the
++      // map.
++      auto It = BlockEHColors.find(BB);
++      if (It == BlockEHColors.end())
++        return;
++      const ColorVector &CV = It->second;
+       assert(CV.size() > 0 && "Uncolored block");
+       for (BasicBlock *EHPadBB : CV)
+         if (auto *EHPad =
+@@ -591,6 +598,16 @@ class ObjCARCOpt {
      }
    }
  
@@ -19,7 +35,7 @@ index 5eb3f51d3..a0970113f 100644
  #ifndef NDEBUG
    void GatherStatistics(Function &F, bool AfterOptimization = false);
  #endif
-@@ -693,9 +703,8 @@ bool ObjCARCOpt::OptimizeInlinedAutoreleaseRVCall(
+@@ -693,9 +710,8 @@ bool ObjCARCOpt::OptimizeInlinedAutoreleaseRVCall(
    // AutoreleaseRV and RetainRV cancel out, replace UnsafeClaimRV with Release.
    assert(Class == ARCInstKind::UnsafeClaimRV);
    Value *CallArg = cast<CallInst>(Inst)->getArgOperand(0);
@@ -31,7 +47,7 @@ index 5eb3f51d3..a0970113f 100644
    assert(IsAlwaysTail(ARCInstKind::UnsafeClaimRV) &&
           "Expected UnsafeClaimRV to be safe to tail call");
    Release->setTailCall();
-@@ -991,8 +1000,8 @@ void ObjCARCOpt::OptimizeIndividualCallImpl(Function &F, Instruction *Inst,
+@@ -991,8 +1007,8 @@ void ObjCARCOpt::OptimizeIndividualCallImpl(Function &F, Instruction *Inst,
        LLVMContext &C = Inst->getContext();
  
        Function *Decl = EP.get(ARCRuntimeEntryPointKind::Release);
@@ -42,7 +58,7 @@ index 5eb3f51d3..a0970113f 100644
        NewCall->setMetadata(MDKindCache.get(ARCMDKindID::ImpreciseRelease),
                             MDNode::get(C, {}));
  
-@@ -2123,7 +2132,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
+@@ -2123,7 +2139,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
            if (Class == ARCInstKind::LoadWeakRetained) {
              Function *Decl = EP.get(ARCRuntimeEntryPointKind::Retain);
              CallInst *CI =
@@ -51,7 +67,7 @@ index 5eb3f51d3..a0970113f 100644
              CI->setTailCall();
            }
            // Zap the fully redundant load.
-@@ -2153,7 +2162,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
+@@ -2153,7 +2169,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
            if (Class == ARCInstKind::LoadWeakRetained) {
              Function *Decl = EP.get(ARCRuntimeEntryPointKind::Retain);
              CallInst *CI =

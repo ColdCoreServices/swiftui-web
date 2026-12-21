@@ -1,6 +1,7 @@
-// ARC code inside a @catch handler, built with optimization as apps are: a weak load right after the weak store (which
-// the ARC optimizer turns into a plain retain), an @autoreleasepool and @synchronized. Each must run in the handler,
-// not trap. Each phase prints its name first, so a trap names the phase that stopped.
+// ARC code inside a @catch handler, built with optimization as apps are: a weak load right after the weak store and a
+// weak load right after a weak load (each of which the ARC optimizer turns into a plain retain), an unused autoreleased
+// object (which it turns into a release), an @autoreleasepool and @synchronized. Each must run in the handler, not
+// trap. Each phase prints its name first, so a trap names the phase that stopped.
 #include <stdio.h>
 #import <objc/NSObject.h>
 
@@ -49,12 +50,43 @@ static int poolAndLockInHandler(id lock) {
     return seen;
 }
 
+static int droppedAutoreleaseInHandler(void) {
+    int seen = 0;
+    @try {
+        fail(33);
+    } @catch (Thrown *thrown) {
+        __autoreleasing NSObject *dropped = [NSObject new];
+        (void)dropped;
+        seen = thrown.code;
+    }
+    return seen;
+}
+
+static int twoWeakLoadsInHandler(Thrown *object) {
+    __weak Thrown *weak = object;
+    int seen = 0;
+    @try {
+        fail(34);
+    } @catch (Thrown *thrown) {
+        Thrown *first = weak;
+        Thrown *second = weak;
+        seen = first.code + second.code;
+    }
+    return seen;
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("phase: a weak load right after the weak store, in a handler\n");
     check(weakLoadInHandler() == 31, "a weak load in a @catch handler reads the caught object");
     printf("phase: an autorelease pool and a lock, in a handler\n");
     check(poolAndLockInHandler([NSObject new]) == 132, "an @autoreleasepool and @synchronized run in a @catch handler");
+    printf("phase: an unused autoreleased object, in a handler\n");
+    check(droppedAutoreleaseInHandler() == 33, "an unused autoreleased object in a @catch handler is released");
+    printf("phase: a weak load right after a weak load, in a handler\n");
+    Thrown *object = [Thrown new];
+    object.code = 17;
+    check(twoWeakLoadsInHandler(object) == 34, "two weak loads in a @catch handler read the same object");
     printf("%d of %d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }
