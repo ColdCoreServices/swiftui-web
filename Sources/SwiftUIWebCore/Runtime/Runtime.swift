@@ -476,8 +476,10 @@ public final class Runtime {
     /// (a web view keeps its frame across frames).
     package var platformHostElementIdentifiers: [ObjectIdentifier: Int] = [:]
     package var hostElementCounter = 0
-    /// Counts the frames the hosted trees were advanced for (`_HostFrame`).
-    package var hostFrameNumber: UInt64 = 0
+    /// Counts the frames the hosted trees were advanced for (`_HostFrame`), across every runtime:
+    /// a runtime at a freed runtime's address would otherwise repeat that runtime's frame key, and
+    /// the shared UIKit clock would skip the frame.
+    package static var hostFrameNumber: UInt64 = 0
 
     /// Hover state (Runtime/HoverNodes.swift): the nodes the pointer is over, the memoised
     /// tracking nodes, a pending or shown tooltip and the pointer style hosts apply.

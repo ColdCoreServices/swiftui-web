@@ -40,6 +40,9 @@ package protocol _PlatformViewTree: AnyObject {
     /// Advances the tree's clocks by `elapsed` seconds; true means it needs another frame.
     /// `frame` identifies the host's frame: trees sharing one clock advance it once per frame.
     func advanceFrame(elapsed: Double, frame: _HostFrame) -> Bool
+    /// Whether the tree's own clocks run, so the host keeps frames coming for an animation that
+    /// started while the tree laid out, when a request for a frame is dropped.
+    var isAnimating: Bool { get }
 
     func pointerDown(at point: CGPoint, type: PointerType, time: Double)
     func pointerMoved(to point: CGPoint, time: Double)
@@ -371,11 +374,14 @@ extension Runtime {
         return nil
     }
 
+    /// Whether a hosted tree's own clock runs.
+    var platformHostsAnimating: Bool { platformHosts.contains { $0.node?.tree.isAnimating == true } }
+
     /// Advances every hosted tree's clocks; true means one needs another frame. Trees sharing
     /// a clock (UIKit's scene) see the same frame and advance it once.
     package func advancePlatformHosts(elapsed: Double) -> Bool {
-        hostFrameNumber += 1
-        let frame = _HostFrame(host: ObjectIdentifier(self), number: hostFrameNumber)
+        Self.hostFrameNumber += 1
+        let frame = _HostFrame(host: ObjectIdentifier(self), number: Self.hostFrameNumber)
         var animating = false
         for entry in platformHosts {
             if entry.node?.tree.advanceFrame(elapsed: elapsed, frame: frame) == true { animating = true }

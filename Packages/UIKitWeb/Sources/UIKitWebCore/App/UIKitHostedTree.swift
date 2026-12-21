@@ -125,6 +125,10 @@ public final class UIKitHostedTree {
         UIKitScene.shared.advanceTimers(elapsed: elapsed, hostFrame: AnyHashable(key))
     }
 
+    /// Whether the scene's own clocks run: an animation started while the tree lays out (a
+    /// controller's `viewDidAppear`) asks for no frame the host hears, so the host reads this.
+    public var isAnimating: Bool { UIKitScene.shared.clocksAnimating }
+
     // MARK: Layout and painting
 
     /// Lays the tree out in `size`: the window and its content take it, then the needs-layout

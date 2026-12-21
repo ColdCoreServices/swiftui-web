@@ -138,6 +138,7 @@ final class RepresentableTree: _PlatformViewTree {
         return elements
     }
     func advanceFrame(elapsed: Double, frame: _HostFrame) -> Bool { hosted.advanceFrame(elapsed: elapsed, key: frame) }
+    var isAnimating: Bool { hosted.isAnimating }
 
     func pointerDown(at point: CGPoint, type: PointerType, time: Double) { hosted.pointerDown(at: point, type: type, time: time) }
     func pointerMoved(to point: CGPoint, time: Double) { hosted.pointerMoved(to: point, time: time) }

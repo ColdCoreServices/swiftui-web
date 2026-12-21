@@ -568,6 +568,56 @@ import Foundation
         #expect(!UIKitScene.shared.isAnimating)
     }
 
+    final class FadingInController: UIViewController {
+        required init?(coder: NSCoder) { return nil }
+        init() { super.init(nibName: nil, bundle: nil) }
+        override func viewDidLoad() { super.viewDidLoad(); view.alpha = 0 }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            UIView.animate(withDuration: 0.3) { self.view.alpha = 1 }
+        }
+    }
+
+    struct FadingIn: UIViewControllerRepresentable {
+        let controller: FadingInController
+        func makeUIViewController(context: Context) -> FadingInController { controller }
+        func updateUIViewController(_ uiViewController: FadingInController, context: Context) {}
+    }
+
+    /// A `UIView.animate` that a controller starts in `viewDidAppear`, which runs while the host
+    /// lays the tree out, still gets the host's frames.
+    @Test func anAnimationStartedAsTheTreeLaysOutGetsItsFrames() {
+        UIKitScene.shared.removeAllWindows()
+        let controller = FadingInController()
+        let r = iOSRuntime()
+        r.mount(FadingIn(controller: controller).frame(width: 100, height: 100))
+        r.layout(in: Self.size)
+        _ = r.render(scale: 2)
+        #expect(UIKitScene.shared.isAnimating)
+        #expect(r.isAnimating)
+        _ = r.advanceFrame(elapsed: 0.4)
+        #expect(controller.view.alpha == 1)
+        #expect(!r.isAnimating)
+    }
+
+    /// Runtimes in turn share the UIKit clock, which advances once per host frame: a later
+    /// runtime's first frame still advances it, even at the address a freed runtime had.
+    @Test func eachRuntimeFrameAdvancesTheSharedClock() {
+        UIKitScene.shared.removeAllWindows()
+        do {
+            let earlier = iOSRuntime()
+            earlier.mount(FadingIn(controller: FadingInController()).frame(width: 100, height: 100))
+            earlier.layout(in: Self.size)
+            _ = earlier.advanceFrame(elapsed: 0.4)
+        }
+        let r = iOSRuntime()
+        r.mount(FadingIn(controller: FadingInController()).frame(width: 100, height: 100))
+        r.layout(in: Self.size)
+        #expect(r.isAnimating)
+        _ = r.advanceFrame(elapsed: 0.4)
+        #expect(!r.isAnimating)
+    }
+
     /// A view whose intrinsic size the app changes on its own.
     final class GrowingView: UIView {
         var height: CGFloat = 40 { didSet { invalidateIntrinsicContentSize() } }
