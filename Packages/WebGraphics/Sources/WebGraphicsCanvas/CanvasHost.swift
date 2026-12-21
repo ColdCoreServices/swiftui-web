@@ -152,6 +152,18 @@ public final class CanvasSceneHost {
         // The app's languages reach `Bundle.main` (EnvironmentOverrides lists them, decision 0021).
         Bundle._hostLocalizations = (languages: scene.assetCatalog.localizations, source: scene.assetCatalog.sourceLanguage)
         loadFonts(scene.assetCatalog, base: window.__swiftuiwebAssets.object?.base.string ?? "")
+        // A page whose frames are replayed elsewhere (`__swiftuiwebDebug.layerCommits`) names one
+        // bundled face for the system font before the first layout, and loads it itself; text
+        // measured before the face arrived is measured again once the document's fonts settle.
+        if let family = window.__swiftuiwebSystemFont.string {
+            DisplayListEncoder.systemFamily = family
+            let settled = JSClosure { [weak self] _ in
+                MainActor.assumeIsolated { self?.textLayoutsNeedMeasuring() }
+                return .undefined
+            }
+            fontLoadClosures.append(settled)
+            _ = document.fonts.object?.ready.object?.then?(settled)
+        }
         scene.onNeedsFrame = { [weak self] in self?.scheduleFrame() }
         // An image the painter had to fetch has arrived: paint the frame again (and let the
         // scene's image views move to their loaded or failed phase).
@@ -851,6 +863,8 @@ public final class CanvasSceneHost {
         let animating = scene.advanceFrame(elapsed: elapsed)
         lastFrameTime = time
         guard needsLayout || scene.needsFrame else {
+            // A reset asked for while nothing changes is the tree as it is.
+            if layerCommitReset { commitLayers(wall: time * 1000) }
             // An animation in a phase that changes nothing on screen (the indicator hold) still
             // needs the clock to advance.
             if animating || scriptedDrag != nil { scheduleFrame() } else { lastFrameTime = nil }
@@ -872,6 +886,7 @@ public final class CanvasSceneHost {
         updateHostElements()
         mark(nil)
         lastDisplayList = list
+        commitLayers(wall: time * 1000)
         frameCount += 1
         frameMillis = (now - time) * 1000
         framePhases = [(laidOut - time) * 1000, (rendered - laidOut) * 1000, (painted - rendered) * 1000 - jsPaintMillis, jsPaintMillis, semanticsMillis, (now - painted) * 1000 - semanticsMillis]
@@ -889,6 +904,22 @@ public final class CanvasSceneHost {
 
     /// Time of the previous frame while frames run back to back (scroll animations).
     private var lastFrameTime: Double?
+
+    /// Whether each frame's changes go out as a `swiftuiwebcommit` event (a page whose frames a
+    /// viewer elsewhere composites), and whether the next one is a reset carrying everything.
+    private var layerCommits = false
+    private var layerCommitReset = false
+
+    private func commitLayers(wall: Double) {
+        guard layerCommits else { return }
+        let reset = layerCommitReset
+        layerCommitReset = false
+        guard let json = scene.layerCommit(scale: dpr, wall: wall, reset: reset), let event = window.CustomEvent.function else { return }
+        let options = JSObject.global.Object.function!.new()
+        options.bubbles = .boolean(true)
+        options.detail = .string(json)
+        _ = container.dispatchEvent?(event.new("swiftuiwebcommit", options))
+    }
 
     /// A finger drag the debug bridge scripted (`__swiftuiwebDebug.drag`): one touch moving
     /// from `start` by `delta` over `duration` seconds, one step per frame, released at the
@@ -1886,6 +1917,12 @@ public final class CanvasSceneHost {
                 object.label = .string(node.label)
                 if let value = node.value { object.value = .string(value) }
                 if let identifier = node.accessibilityIdentifier { object.identifier = .string(identifier) }
+                object.id = .number(Double(node.identifier))
+                object.enabled = .boolean(node.isEnabled)
+                let frame = JSObject.global.Object.function!.new()
+                frame.x = .number(Double(node.frame.minX)); frame.y = .number(Double(node.frame.minY))
+                frame.width = .number(Double(node.frame.width)); frame.height = .number(Double(node.frame.height))
+                object.frame = .object(frame)
                 _ = array.push!(object)
             }
             return .object(array)
@@ -1956,7 +1993,24 @@ public final class CanvasSceneHost {
             object.shares = .object(shares)
             return .object(object)
         }
-        closures += [frames, displayList, frameCount, frameMillis, framePhases, safeArea, pendingImages, animating, semantics, foundation, drag, dragging, bench, layoutProfile]
+        // layerCommits(on): each frame's layer changes go out as `swiftuiwebcommit` events, starting
+        // with a reset; layerCommitReset(): the next commit carries the whole tree.
+        let layerCommits = JSClosure { [weak self] arguments in
+            guard let self else { return .undefined }
+            self.layerCommits = arguments.first?.boolean ?? true
+            self.layerCommitReset = true
+            self.scheduleFrame()
+            return .boolean(self.layerCommits)
+        }
+        let layerCommitReset = JSClosure { [weak self] _ in
+            guard let self else { return .undefined }
+            self.layerCommitReset = true
+            self.scheduleFrame()
+            return .undefined
+        }
+        closures += [frames, displayList, frameCount, frameMillis, framePhases, safeArea, pendingImages, animating, semantics, foundation, drag, dragging, bench, layoutProfile, layerCommits, layerCommitReset]
+        debug.layerCommits = .object(layerCommits)
+        debug.layerCommitReset = .object(layerCommitReset)
         debug.safeArea = .object(safeArea)
         debug.layoutProfile = .object(layoutProfile)
         debug.bench = .object(bench)

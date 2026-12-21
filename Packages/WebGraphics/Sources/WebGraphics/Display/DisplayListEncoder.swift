@@ -155,11 +155,15 @@ public enum DisplayListEncoder {
         return out
     }
 
+    /// The CSS family the system font resolves to. A host whose drawing is replayed on another
+    /// machine sets one bundled face here before the first layout, so both measure the same glyphs.
+    nonisolated(unsafe) public static var systemFamily = "-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif"
+
     /// The CSS `font` shorthand for a display font (browser painters and text engines).
     public static func cssFont(_ font: DisplayFont) -> String {
         let family: String
         switch font.family {
-        case "system": family = "-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif"
+        case "system": family = systemFamily
         case "system-rounded": family = "ui-rounded, -apple-system, system-ui, sans-serif"
         case "system-serif": family = "ui-serif, 'New York', Georgia, serif"
         case "system-monospaced": family = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"

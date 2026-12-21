@@ -89,6 +89,10 @@ public protocol HostedScene: AnyObject {
     var windowTitle: String? { get }
     /// Frames recorded by probes during the most recent layout (test bridges).
     var probeFrames: [String: CGRect] { get }
+    /// The laid-out scene as a retained-layer commit (JSON): the layers and animation groups that
+    /// changed since the last commit, or all of them on a `reset`; nil when nothing changed. `wall`
+    /// is the host's clock in milliseconds. A scene without a layer tree returns nil.
+    func layerCommit(scale: CGFloat, wall: Double, reset: Bool) -> String?
 
     // MARK: Input, in points from the top left
 
@@ -331,6 +335,7 @@ extension HostedScene {
     public func externalDrop(items: [ExternalDragItem], at point: CGPoint) -> Bool { false }
     public func externalDragEnded(dropped: Bool) {}
     public func externalDragPreview() -> ExternalDragPreview? { nil }
+    public func layerCommit(scale: CGFloat, wall: Double, reset: Bool) -> String? { nil }
 }
 
 /// What a scene asks of the host's assistive layer: a string to announce in a live region, or

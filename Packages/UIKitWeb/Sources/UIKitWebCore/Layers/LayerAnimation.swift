@@ -119,6 +119,7 @@ final class UIViewAnimationGroup {
     private(set) var entries: [Entry] = []
     /// Scrubbing linearly (`UIViewPropertyAnimator.scrubsLinearly`): the curve is skipped.
     var scrubsLinearly = false
+    lazy var sceneID = LayerTreeCommitter.nextID()
 
     init(duration: Double, delay: Double, curve: AnimationCurve) {
         self.duration = duration
@@ -310,6 +311,9 @@ extension CALayer {
 extension UIKitScene {
     /// Runs the animation groups by `elapsed` seconds; true while any still runs.
     func advanceAnimations(elapsed: Double) -> Bool {
+        // Moved by the same steps as every group, so a viewer running a group from a commit stamped
+        // with it settles when the group does, however late frames come (LayerTreeCommit.swift).
+        animationTime += elapsed
         guard !animationGroups.isEmpty else { return false }
         // A group whose layers are all gone ends unfinished, as UIKit ends an animation that leaves
         // with its layer; a repeating one would otherwise run, and keep the scene animating, for ever.

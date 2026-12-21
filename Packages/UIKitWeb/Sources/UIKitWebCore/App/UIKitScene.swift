@@ -348,6 +348,9 @@ public final class UIKitScene: HostedScene {
     }
     /// The running `UIView.animate` groups (Layers/LayerAnimation.swift).
     var animationGroups: [UIViewAnimationGroup] = []
+    /// The sum of the steps the animation groups advanced by, in seconds.
+    public internal(set) var animationTime: Double = 0
+    private let layerCommitter = LayerTreeCommitter()
     /// Scroll views carried by momentum (Controls/UIScrollView.swift).
     var decelerating: [UIScrollView] = []
     public var windowTitle: String? { nil }
@@ -462,6 +465,11 @@ public final class UIKitScene: HostedScene {
         focusSystem.paintFocusRing(into: &list, context: context)
         paintDragPreview(into: &list, context: context, style: style)
         return list
+    }
+
+    public func layerCommit(scale: CGFloat, wall: Double, reset: Bool) -> String? {
+        layerCommitter.commit(windows: windows.filter { !$0.isHidden }, running: animationGroups, size: UIScreen.main.bounds.size,
+                              scale: scale, style: UIScreen.main.traitCollection.userInterfaceStyle, at: animationTime, wall: wall, reset: reset)
     }
 
     /// The drag in flight (Events/DragDrop.swift).

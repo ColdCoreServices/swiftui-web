@@ -203,6 +203,7 @@ open class CALayer: CALayerBase {
     }
     /// The animation groups with a running animation of one of this layer's properties.
     var animatingGroups: [UIViewAnimationGroup] = []
+    lazy var sceneID = LayerTreeCommitter.nextID()
     /// The point of `bounds`, in unit coordinates, that `position` places and transforms pivot on.
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) {
         didSet { if anchorPoint != oldValue { setNeedsDisplay() } }
