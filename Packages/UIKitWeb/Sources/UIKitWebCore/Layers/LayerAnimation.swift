@@ -295,13 +295,32 @@ extension CALayer {
     }
 }
 
+extension CALayer {
+    /// Whether the layer draws in a window: the nearest view's layer at or above it is in one.
+    var isInWindow: Bool {
+        var layer: CALayer? = self
+        while let current = layer {
+            if let view = current.view { return view.window != nil }
+            layer = current.superlayer
+        }
+        return false
+    }
+}
+
 extension UIKitScene {
     /// Runs the animation groups by `elapsed` seconds; true while any still runs.
     func advanceAnimations(elapsed: Double) -> Bool {
         guard !animationGroups.isEmpty else { return false }
         // A group whose layers are all gone ends unfinished, as UIKit ends an animation that leaves
         // with its layer; a repeating one would otherwise run, and keep the scene animating, for ever.
-        let orphaned = animationGroups.filter { group in !group.entries.isEmpty && group.entries.allSatisfy { $0.layer == nil } }
+        // A repeating one also ends once none of its layers is in a window, as UIKit removes a
+        // view's animations when it leaves the hierarchy: a completion that captures the view keeps
+        // the layer alive.
+        let orphaned = animationGroups.filter { group in
+            guard !group.entries.isEmpty else { return false }
+            let layers = group.entries.compactMap(\.layer)
+            return layers.isEmpty || (!group.totalDuration.isFinite && !layers.contains { $0.isInWindow })
+        }
         animationGroups.removeAll { group in orphaned.contains { $0 === group } }
         for group in orphaned {
             let completion = group.completion

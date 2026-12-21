@@ -41,6 +41,23 @@ import UIKit
         #expect(completions == [false])
     }
 
+    /// A repeating animation on a view that leaves its window ends too, even while the view stays
+    /// alive (here through its own completion), as UIKit removes a view's animations when the view
+    /// leaves the hierarchy.
+    @Test func aRepeatingAnimationOnARemovedViewEnds() {
+        let (scene, root) = scene()
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        root.addSubview(view)
+        var completions: [Bool] = []
+        UIView.animate(withDuration: 1, delay: 0, options: [.repeat], animations: { view.alpha = 0 }, completion: { completions.append($0); view.alpha = 1 })
+        _ = scene.advanceFrame(elapsed: 0.1)
+        #expect(scene.isAnimating && completions.isEmpty)
+        view.removeFromSuperview()
+        _ = scene.advanceFrame(elapsed: 0.1)
+        #expect(!scene.isAnimating)
+        #expect(completions == [false])
+    }
+
     @Test func keyframesAdditiveAndGroups() {
         let (scene, root) = scene()
         let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
