@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+host="${1:?usage: check.sh <linux-x86_64|macos-arm64>}"
+export VARIANT=threads
+. "$here/../linux/common.sh"
+
+case "$host" in
+  linux-x86_64)
+    wasmtime_asset="wasmtime-v44.0.0-x86_64-linux"
+    wasmtime_sha256=52eba06fe9f4364aa6164a4a3eafb2ca692ba9a756cbe8137b5574871f8cbfc8
+    ;;
+  macos-arm64)
+    wasmtime_asset="wasmtime-v44.0.0-aarch64-macos"
+    wasmtime_sha256=38a3b9d9fe64cee21bc9d9268e2c19fa35a7be59e030717545b84da0e6514eab
+    ;;
+  *) fail "the host must be linux-x86_64 or macos-arm64, not $host" ;;
+esac
+BUNDLE="$OUT/$host/$SDK_ID.artifactbundle"
+TAR="$OUT/$SDK_ID-$host.artifactbundle.tar.gz"
+T="$BUNDLE/$SDK_ID/$TRIPLE"
+USR="$T/swift.xctoolchain/usr"
+[ -f "$TAR" ] && [ -d "$T" ] || fail "no $host bundle in $OUT; run bundle.sh $host first"
+
+if [ "$host" = linux-x86_64 ]; then
+  use_stock_toolchain
+  check_bundle_stands_alone
+fi
+command -v swift >/dev/null || fail "check.sh needs swift $SWIFT_VERSION on PATH to build the Swift package test"
+
+tools="$OUT/wasmtime"
+if [ ! -x "$tools/$wasmtime_asset/wasmtime" ]; then
+  mkdir -p "$tools"
+  curl -fsSL --retry 3 -o "$tools/$wasmtime_asset.tar.xz" \
+    "https://github.com/bytecodealliance/wasmtime/releases/download/v44.0.0/$wasmtime_asset.tar.xz"
+  echo "$wasmtime_sha256  $tools/$wasmtime_asset.tar.xz" | sha256_of -c -
+  tar -xJf "$tools/$wasmtime_asset.tar.xz" -C "$tools"
+fi
+wasmtime="$tools/$wasmtime_asset/wasmtime"
+
+"$OBJC_SDK_SCRIPTS/tests/run.sh" "$T" "$wasmtime"
+
+swift sdk remove "$SDK_ID" >/dev/null 2>&1 || true
+swift sdk install "$TAR"
+package="$OBJC_SDK_SCRIPTS/tests/swift"
+scratch="$OUT/swift-test-build"
+swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release
+program="$(swift build --package-path "$package" --scratch-path "$scratch" --swift-sdk "$SDK_ID" -c release --show-bin-path)/ThreadsSmoke.wasm"
+"$wasmtime" run -W exceptions=y,threads=y,shared-memory=y -S threads=y "$program"
+echo "PASS ThreadsSmoke: Swift with libobjc's locks on two threads"

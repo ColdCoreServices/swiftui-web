@@ -1,0 +1,178 @@
+name: objc-sdk-threads
+# The Objective-C SDK for wasm32-unknown-wasip1-threads with WebAssembly exceptions (scripts/objc-sdk/threads), for
+# Linux x86_64 and macOS arm64, from swift-objc-wasm's release and this repository's patches in scripts/objc-sdk/patches.
+# The Linux job builds the host tools, both wasm standard libraries and the threads libraries, the WebAssembly half and
+# the Linux bundle; the Mac job builds only the patched clang and joins the WebAssembly half with swift-objc-wasm's Mac
+# tools. A push that changes these files builds and tests both bundles; Run workflow also publishes them as the
+# release objc-sdk-threads-<tag>-<revision>.
+on:
+  push:
+    paths:
+      - scripts/objc-sdk/**
+      - scripts/apt-install.sh
+      - .github/workflows/objc-sdk-threads.yml
+  workflow_dispatch:
+    inputs:
+      objc_tag:
+        description: "The swift-objc-wasm release to build from"
+        type: string
+        default: v0.1.8
+      objc_commit:
+        description: "The commit that tag must name"
+        type: string
+        default: fbdf8891a1fe3666dd8ba76b209da258d72d2ad2
+      objc_sha256:
+        description: "The sha256 of that release's bundle"
+        type: string
+        default: 3153d13547fdf675871a548447fa15512b10df3fe0bed568c9cd1d89991d8aa2
+      revision:
+        description: "The last part of the release name; raise it to publish a new build of the same tag"
+        type: string
+        default: "1"
+permissions:
+  contents: write
+concurrency:
+  # A push cancels the build of an earlier push to the same branch, never a Run workflow that publishes.
+  group: objc-sdk-threads-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+env:
+  OBJC_TAG: ${{ inputs.objc_tag || 'v0.1.8' }}
+  OBJC_COMMIT: ${{ inputs.objc_commit || 'fbdf8891a1fe3666dd8ba76b209da258d72d2ad2' }}
+  OBJC_SHA256: ${{ inputs.objc_sha256 || '3153d13547fdf675871a548447fa15512b10df3fe0bed568c9cd1d89991d8aa2' }}
+  REVISION: ${{ inputs.revision || '1' }}
+  VARIANT: threads
+  PUBLISH: ${{ github.event_name == 'workflow_dispatch' }}
+jobs:
+  linux:
+    name: The WebAssembly half and the Linux bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    container:
+      # Do not move to a newer Debian or to Ubuntu: simflow's runners are Debian bookworm, and tools linked against a
+      # newer glibc fail to start there with "version GLIBC_x not found".
+      image: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+      volumes:
+        - /mnt/objc-sdk:/work
+    env:
+      WORK: /work
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Tools and the Swift 6.3.3 toolchain that builds the compilers
+        run: scripts/objc-sdk/linux/deps.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Compiler cache of an earlier run
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /work/ccache
+          key: objc-sdk-threads-${{ env.OBJC_COMMIT }}-${{ github.run_id }}
+          # objc-sdk-linux.yml's cache holds the same host build without this repository's clang patch.
+          restore-keys: |
+            objc-sdk-threads-${{ env.OBJC_COMMIT }}-
+            objc-sdk-linux-${{ env.OBJC_COMMIT }}-
+      - name: The patched host tools, both wasm standard libraries, and the threads libraries
+        # A build cut off here still saves its cache, and the next run starts from it.
+        timeout-minutes: 300
+        run: scripts/objc-sdk/threads/build.sh
+      - name: Compiler cache for the next run
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /work/ccache
+          key: objc-sdk-threads-${{ env.OBJC_COMMIT }}-${{ github.run_id }}
+      - name: The WebAssembly half
+        run: scripts/objc-sdk/threads/wasm-half.sh
+      - name: The Linux bundle
+        run: scripts/objc-sdk/threads/bundle.sh linux-x86_64
+      - name: The Linux bundle stands alone and builds and runs the test programs and the Swift package
+        run: scripts/objc-sdk/threads/check.sh linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: objc-sdk-threads-wasm-half
+          path: /work/out/wasm-half.tar.gz
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: objc-sdk-threads-linux-x86_64
+          path: |
+            /work/out/*-linux-x86_64.artifactbundle.tar.gz
+            /work/out/*-linux-x86_64.artifactbundle.tar.gz.sha256
+          compression-level: 0
+          retention-days: 7
+  macos:
+    name: The Mac bundle
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      WORK: ${{ github.workspace }}/../objc-sdk-work
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Tools
+        run: |
+          brew install ninja ccache
+          mkdir -p "$WORK/out"
+      - uses: actions/download-artifact@v4
+        with:
+          name: objc-sdk-threads-wasm-half
+          path: ${{ env.WORK }}/out
+      - name: The WebAssembly half
+        run: tar -xzf "$WORK/out/wasm-half.tar.gz" -C "$WORK/out"
+      - name: Compiler cache of an earlier run
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.WORK }}/ccache
+          key: objc-sdk-threads-macos-clang-${{ hashFiles('scripts/objc-sdk/patches/**') }}-${{ github.run_id }}
+          restore-keys: |
+            objc-sdk-threads-macos-clang-${{ hashFiles('scripts/objc-sdk/patches/**') }}-
+            objc-sdk-threads-macos-clang-
+      - name: The patched clang for the Mac
+        run: CCACHE_DIR="$WORK/ccache" scripts/objc-sdk/threads/clang-macos.sh "$WORK/out/wasm-half/clang.patch" "$WORK/clang"
+      - name: Compiler cache for the next run
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.WORK }}/ccache
+          key: objc-sdk-threads-macos-clang-${{ hashFiles('scripts/objc-sdk/patches/**') }}-${{ github.run_id }}
+      - name: The Mac bundle
+        run: MACOS_CLANG="$WORK/clang/clang-21" scripts/objc-sdk/threads/bundle.sh macos-arm64
+      - name: Swift 6.3.3, which drives the Swift package test
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/swiftly.pkg" https://download.swift.org/swiftly/darwin/swiftly.pkg
+          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
+          ~/.swiftly/bin/swiftly init --quiet-shell-followup --assume-yes --skip-install
+          . ~/.swiftly/env.sh
+          swiftly install 6.3.3 --use --assume-yes
+          echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
+      - name: The Mac bundle builds and runs the test programs and the Swift package
+        run: scripts/objc-sdk/threads/check.sh macos-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: objc-sdk-threads-macos-arm64
+          path: |
+            ${{ env.WORK }}/out/*-macos-arm64.artifactbundle.tar.gz
+            ${{ env.WORK }}/out/*-macos-arm64.artifactbundle.tar.gz.sha256
+          compression-level: 0
+          retention-days: 7
+  release:
+    name: The release
+    needs: [linux, macos]
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    env:
+      WORK: ${{ github.workspace }}/../objc-sdk-work
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: objc-sdk-threads-*-*64
+          path: ${{ env.WORK }}/out
+          merge-multiple: true
+      - name: Publish both bundles
+        run: scripts/objc-sdk/threads/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

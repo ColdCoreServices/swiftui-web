@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "1.0",
+  "rootPath": "swift.xctoolchain/usr/bin",
+  "swiftCompiler": {
+    "path": "swiftc",
+    "extraCLIOptions": [
+      "-static-stdlib",
+      "-Xfrontend",
+      "-enable-objc-interop",
+      "-Xfrontend",
+      "-validate-tbd-against-ir=none",
+      "-Xfrontend",
+      "-disable-objc-attr-requires-foundation-module",
+      "-Xfrontend",
+      "-disable-ast-verifier",
+      "-Xllvm",
+      "-type-lowering-disable-verification",
+      "-Xcc",
+      "-matomics",
+      "-Xcc",
+      "-mbulk-memory",
+      "-Xcc",
+      "-mthread-model",
+      "-Xcc",
+      "posix",
+      "-Xcc",
+      "-pthread",
+      "-Xcc",
+      "-ftls-model=local-exec"
+    ]
+  },
+  "cCompiler": {
+    "path": "clang",
+    "extraCLIOptions": [
+      "-fobjc-runtime=ios-7.0",
+      "-matomics",
+      "-mbulk-memory",
+      "-mthread-model",
+      "posix",
+      "-pthread",
+      "-ftls-model=local-exec",
+      "-fwasm-exceptions",
+      "-mllvm",
+      "-wasm-use-legacy-eh=false"
+    ]
+  },
+  "cxxCompiler": {
+    "path": "clang++",
+    "extraCLIOptions": [
+      "-fobjc-runtime=ios-7.0",
+      "-matomics",
+      "-mbulk-memory",
+      "-mthread-model",
+      "posix",
+      "-pthread",
+      "-ftls-model=local-exec",
+      "-fwasm-exceptions",
+      "-mllvm",
+      "-wasm-use-legacy-eh=false"
+    ]
+  },
+  "linker": {
+    "path": "wasm-ld",
+    "extraCLIOptions": [
+      "--import-memory",
+      "--export-memory",
+      "--shared-memory",
+      "--max-memory=1073741824",
+      "-lc++",
+      "-lc++abi",
+      "-lunwind"
+    ]
+  }
+}
