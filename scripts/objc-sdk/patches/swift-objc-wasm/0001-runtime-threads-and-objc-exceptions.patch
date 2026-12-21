@@ -50,19 +50,20 @@ index 849489c..10f9429 100644
  #ifndef _OBJC_EXCEPTION_H_
  #define _OBJC_EXCEPTION_H_
 diff --git a/runtime/src/assoc.c b/runtime/src/assoc.c
-index a3bdb3a..05dbb9a 100644
+index a3bdb3a..986e924 100644
 --- a/runtime/src/assoc.c
 +++ b/runtime/src/assoc.c
-@@ -5,6 +5,8 @@ OBJC_ANCHOR_INIT();
+@@ -5,6 +5,9 @@ OBJC_ANCHOR_INIT();
  
  typedef struct assoc_value { id value; uintptr_t policy; } assoc_value;
  static objc_map assoc_table;   /* obj -> objc_map * (key -> assoc_value *) */
-+/* Values are copied, retained and released outside it: a release may run a dealloc that removes associations. */
++/* Values are copied, retained and released outside it: a release may run a dealloc that removes associations. The
++ * one retain under it, in objc_getAssociatedObject, waits for no +initialize (class_awaiting_initialize). */
 +static objc_rlock assoc_lock = OBJC_RLOCK_INIT;
  
  void assoc_init(void) { map_init(&assoc_table, false); }
  
-@@ -20,39 +22,51 @@ void objc_setAssociatedObject(id object, const void *key, id value, objc_Associa
+@@ -20,39 +23,60 @@ void objc_setAssociatedObject(id object, const void *key, id value, objc_Associa
      if (cls_rw(cls)->flags & RW_FORBIDS_ASSOC)
          _objc_fatal("libobjc-wasm: objc_setAssociatedObject() called on an instance (%p) of class %s that forbids associated objects",
                      (void *)object, cls_name(cls));
@@ -118,23 +119,32 @@ index a3bdb3a..05dbb9a 100644
 -    id value = v->value;
 -    if (v->policy & 0x100) objc_retain(value);
 -    if (v->policy & 0x200) objc_autorelease(value);
++    bool nested = rlock_owned(&assoc_lock);
 +    id value;
 +    uintptr_t policy;
-+    {
-+        RLOCK_SCOPE(&assoc_lock);
-+        objc_map *m = map_get(&assoc_table, object);
-+        if (!m) return nil;
-+        assoc_value *v = map_get(m, key);
-+        if (!v) return nil;
-+        value = v->value;
-+        policy = v->policy;
-+        if (policy & 0x100) objc_retain(value);
++    for (;;) {
++        Class waiting = Nil;
++        {
++            RLOCK_SCOPE(&assoc_lock);
++            objc_map *m = map_get(&assoc_table, object);
++            if (!m) return nil;
++            assoc_value *v = map_get(m, key);
++            if (!v) return nil;
++            value = v->value;
++            policy = v->policy;
++            if (policy & 0x100) {
++                if (!nested && obj_has_custom_rr(value)) waiting = class_awaiting_initialize(value);
++                if (!waiting) objc_retain(value);
++            }
++        }
++        if (!waiting) break;
++        class_initialize_if_needed(waiting);
 +    }
 +    if (policy & 0x200) objc_autorelease(value);
      return value;
  }
  
-@@ -62,9 +76,13 @@ static void collect_value(const void *key, void *value, void *ctx) {
+@@ -62,9 +86,13 @@ static void collect_value(const void *key, void *value, void *ctx) {
  }
  
  void assoc_remove_all(id object) {
@@ -210,7 +220,7 @@ index b67a1f5..f4f2750 100644
  }
  
 diff --git a/runtime/src/class.c b/runtime/src/class.c
-index 3384051..2ae013f 100644
+index 3384051..83d2d8d 100644
 --- a/runtime/src/class.c
 +++ b/runtime/src/class.c
 @@ -30,13 +30,19 @@ const char *cls_name(Class cls) {
@@ -312,19 +322,38 @@ index 3384051..2ae013f 100644
              if (newcls != cls)
                  _objc_fatal("libobjc-wasm: Swift metadata initializer for %s returned a different class", cls_name(cls));
              if (!cls_is_realized(cls)) realize_impl(cls);
-@@ -258,15 +279,42 @@ static IMP find_imp_no_cache(Class cls, SEL sel) {
+@@ -258,15 +279,73 @@ static IMP find_imp_no_cache(Class cls, SEL sel) {
      return NULL;
  }
  
 -void class_initialize_if_needed(Class cls) {
 -    class_realize(cls);
 +static pthread_cond_t initialized_cond = PTHREAD_COND_INITIALIZER;
++/* Classes whose +initialize ended inside their superclass's, which still runs on the same thread. They stay
++ * RW_INITIALIZING until the superclass is done, as on Darwin, or other threads would use them first. Runtime lock. */
++static ptr_vec initialized_after_superclass;
++
++static void mark_initialized(Class cls) {
++    class_rw_t *rw = cls_rw(cls);
++    __atomic_store_n(&rw->flags, (rw->flags | RW_INITIALIZED) & ~RW_INITIALIZING, __ATOMIC_RELEASE);
++    __atomic_store_n(&rw->initializer, 0, __ATOMIC_RELAXED);
++}
 +
 +/* Runs on the way out of +initialize, an exception included, with the runtime lock held again. */
 +static void finish_initializing(const Class *clsp) {
-+    class_rw_t *rw = cls_rw(*clsp);
-+    __atomic_store_n(&rw->flags, (rw->flags | RW_INITIALIZED) & ~RW_INITIALIZING, __ATOMIC_RELEASE);
-+    rw->initializer = 0;
++    Class cls = *clsp;
++    if (cls->superclass && !(cls_rw(cls->superclass)->flags & RW_INITIALIZED)) {
++        vec_push(&initialized_after_superclass, cls);
++        return;
++    }
++    mark_initialized(cls);
++    for (uint32_t i = 0; i < initialized_after_superclass.count;) {
++        Class waiting = initialized_after_superclass.items[i];
++        if (!(cls_rw(waiting->superclass)->flags & RW_INITIALIZED)) { i++; continue; }
++        vec_remove(&initialized_after_superclass, waiting);
++        mark_initialized(waiting);
++        i = 0;
++    }
 +    pthread_cond_broadcast(&initialized_cond);
 +}
 +
@@ -342,7 +371,7 @@ index 3384051..2ae013f 100644
 +    }
      rw->flags |= RW_INITIALIZING;
 -    if (cls->superclass) class_initialize_if_needed(cls->superclass);
-+    rw->initializer = pthread_self();
++    __atomic_store_n(&rw->initializer, pthread_self(), __ATOMIC_RELAXED);
      IMP imp = find_imp_no_cache(cls->isa, SELS.initialize);
 -    if (imp) ((void (*)(id, SEL))imp)((id)cls, SELS.initialize);
 -    rw->flags = (rw->flags | RW_INITIALIZED) & ~RW_INITIALIZING;
@@ -358,10 +387,22 @@ index 3384051..2ae013f 100644
 +    if (__atomic_load_n(&cls_rw(cls)->flags, __ATOMIC_ACQUIRE) & RW_INITIALIZED) return;
 +    RUNTIME_LOCKED();
 +    initialize_locked(cls);
++}
++
++Class class_awaiting_initialize(id obj) {
++    Class cls = obj->isa;
++    class_realize(cls);
++    Class target = cls_is_meta(cls) ? (Class)obj : cls;
++    class_realize(target);
++    class_rw_t *rw = cls_rw(target);
++    uint32_t flags = __atomic_load_n(&rw->flags, __ATOMIC_ACQUIRE);
++    if (flags & RW_INITIALIZED) return Nil;
++    if ((flags & RW_INITIALIZING) && __atomic_load_n(&rw->initializer, __ATOMIC_RELAXED) == pthread_self()) return Nil;
++    return target;
  }
  
  /* ---- categories ---- */
-@@ -308,6 +356,7 @@ static void class_attach_category(Class cls, category_t *cat) {
+@@ -308,6 +387,7 @@ static void class_attach_category(Class cls, category_t *cat) {
  }
  
  void class_attach_queued_categories(Class cls) {
@@ -369,7 +410,7 @@ index 3384051..2ae013f 100644
      ptr_vec *v = pending_for(cls, false);
      if (!v) return;
      map_remove(&pending_categories, cls);
-@@ -317,6 +366,7 @@ void class_attach_queued_categories(Class cls) {
+@@ -317,6 +397,7 @@ void class_attach_queued_categories(Class cls) {
  }
  
  void class_load_category(category_t *cat) {
@@ -377,7 +418,7 @@ index 3384051..2ae013f 100644
      Class target = cat->cls;
      if (!target) return;
      if (cls_is_stub(target)) {
-@@ -328,9 +378,13 @@ void class_load_category(category_t *cat) {
+@@ -328,9 +409,13 @@ void class_load_category(category_t *cat) {
      else vec_push(pending_for(target, true), cat);
  }
  
@@ -392,7 +433,7 @@ index 3384051..2ae013f 100644
      map_set(&stub_classes, stub, cls);
      ptr_vec *v = pending_for(stub, false);
      if (!v) return;
-@@ -346,33 +400,48 @@ void stub_set_class(struct objc_class_stub *stub, Class cls) {
+@@ -346,33 +431,48 @@ void stub_set_class(struct objc_class_stub *stub, Class cls) {
  
  /* ---- +load ---- */
  
@@ -455,7 +496,7 @@ index 3384051..2ae013f 100644
      if (previously && previously != (void *)cls && IS_STUB_CLASS_ISA(((struct objc_class_stub *)previously)->isa))
          stub_set_class((struct objc_class_stub *)previously, cls);
      if (!cls) return Nil;
-@@ -384,6 +453,7 @@ Class _objc_realizeClassFromSwift(Class cls, void *previously) {
+@@ -384,6 +484,7 @@ Class _objc_realizeClassFromSwift(Class cls, void *previously) {
  Class objc_readClassPair(Class cls, const struct objc_image_info *info) {
      (void)info;
      if (!cls) return Nil;
@@ -463,7 +504,7 @@ index 3384051..2ae013f 100644
      if (cls_is_realized(cls)) return cls;
      class_register_name(cls);
      class_track(cls);
-@@ -391,16 +461,17 @@ Class objc_readClassPair(Class cls, const struct objc_image_info *info) {
+@@ -391,16 +492,17 @@ Class objc_readClassPair(Class cls, const struct objc_image_info *info) {
  }
  
  Class objc_loadClassref(Class *clsref) {
@@ -483,7 +524,7 @@ index 3384051..2ae013f 100644
      return real;
  }
  
-@@ -414,10 +485,14 @@ void _objc_setClassCopyFixupHandler(_objc_classCopyFixupHandler newFixupHandler)
+@@ -414,10 +516,14 @@ void _objc_setClassCopyFixupHandler(_objc_classCopyFixupHandler newFixupHandler)
  
  Class objc_getClass(const char *name) {
      if (!name) return Nil;
@@ -501,7 +542,7 @@ index 3384051..2ae013f 100644
          class_track(cls);
          if (!map_find(&named_classes, name)) map_set(&named_classes, strdup(name), cls);
      }
-@@ -438,6 +513,7 @@ Class objc_getMetaClass(const char *name) {
+@@ -438,6 +544,7 @@ Class objc_getMetaClass(const char *name) {
  }
  
  int objc_getClassList(Class *buffer, int bufferCount) {
@@ -509,7 +550,7 @@ index 3384051..2ae013f 100644
      int n = (int)all_classes.count;
      if (buffer) {
          for (int i = 0; i < n && i < bufferCount; i++) {
-@@ -450,6 +526,7 @@ int objc_getClassList(Class *buffer, int bufferCount) {
+@@ -450,6 +557,7 @@ int objc_getClassList(Class *buffer, int bufferCount) {
  }
  
  Class *objc_copyClassList(unsigned int *outCount) {
@@ -517,7 +558,7 @@ index 3384051..2ae013f 100644
      unsigned n = all_classes.count;
      Class *list = malloc((n + 1) * sizeof(Class));
      if (!list) _objc_fatal("libobjc-wasm: out of memory");
-@@ -471,6 +548,7 @@ Class class_getSuperclass(Class cls) {
+@@ -471,6 +579,7 @@ Class class_getSuperclass(Class cls) {
  }
  
  Class class_setSuperclass(Class cls, Class newSuper) {
@@ -525,7 +566,7 @@ index 3384051..2ae013f 100644
      class_realize(cls);
      class_realize(newSuper);
      Class old = cls->superclass;
-@@ -505,8 +583,8 @@ Class class_setSuperclass(Class cls, Class newSuper) {
+@@ -505,8 +614,8 @@ Class class_setSuperclass(Class cls, Class newSuper) {
      return old;
  }
  
@@ -536,7 +577,7 @@ index 3384051..2ae013f 100644
  
  size_t class_getInstanceSize(Class cls) {
      if (!cls) return 0;
-@@ -522,6 +600,7 @@ static Ivar ivar_list_find(const ivar_list_t *list, const char *name) {
+@@ -522,6 +631,7 @@ static Ivar ivar_list_find(const ivar_list_t *list, const char *name) {
  }
  
  Ivar class_getInstanceVariable(Class cls, const char *name) {
@@ -544,7 +585,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name) return NULL;
      class_realize(cls);
      for (Class c = cls; c; c = c->superclass) {
-@@ -539,6 +618,7 @@ Ivar class_getClassVariable(Class cls, const char *name) {
+@@ -539,6 +649,7 @@ Ivar class_getClassVariable(Class cls, const char *name) {
  }
  
  Ivar *class_copyIvarList(Class cls, unsigned int *outCount) {
@@ -552,7 +593,7 @@ index 3384051..2ae013f 100644
      if (!cls) { if (outCount) *outCount = 0; return NULL; }
      class_realize(cls);
      const ivar_list_t *list = cls_ro(cls)->ivars;
-@@ -561,6 +641,7 @@ static Method search_method(Class cls, SEL sel) {
+@@ -561,6 +672,7 @@ static Method search_method(Class cls, SEL sel) {
  }
  
  Method class_getInstanceMethod(Class cls, SEL sel) {
@@ -560,7 +601,7 @@ index 3384051..2ae013f 100644
      if (!cls || !sel) return NULL;
      class_realize(cls);
      Method m = search_method(cls, sel);
-@@ -589,6 +670,7 @@ BOOL class_respondsToSelector(Class cls, SEL sel) {
+@@ -589,6 +701,7 @@ BOOL class_respondsToSelector(Class cls, SEL sel) {
  }
  
  Method *class_copyMethodList(Class cls, unsigned int *outCount) {
@@ -568,7 +609,7 @@ index 3384051..2ae013f 100644
      if (!cls) { if (outCount) *outCount = 0; return NULL; }
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -607,6 +689,7 @@ Method *class_copyMethodList(Class cls, unsigned int *outCount) {
+@@ -607,6 +720,7 @@ Method *class_copyMethodList(Class cls, unsigned int *outCount) {
  }
  
  BOOL class_conformsToProtocol(Class cls, Protocol *protocol) {
@@ -576,7 +617,7 @@ index 3384051..2ae013f 100644
      if (!cls || !protocol) return NO;
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -616,6 +699,7 @@ BOOL class_conformsToProtocol(Class cls, Protocol *protocol) {
+@@ -616,6 +730,7 @@ BOOL class_conformsToProtocol(Class cls, Protocol *protocol) {
  }
  
  Protocol **class_copyProtocolList(Class cls, unsigned int *outCount) {
@@ -584,7 +625,7 @@ index 3384051..2ae013f 100644
      if (!cls) { if (outCount) *outCount = 0; return NULL; }
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -641,6 +725,7 @@ static objc_property_t property_list_find(property_list_t *list, const char *nam
+@@ -641,6 +756,7 @@ static objc_property_t property_list_find(property_list_t *list, const char *nam
  }
  
  objc_property_t class_getProperty(Class cls, const char *name) {
@@ -592,7 +633,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name) return NULL;
      for (Class c = cls; c; c = c->superclass) {
          class_realize(c);
-@@ -654,6 +739,7 @@ objc_property_t class_getProperty(Class cls, const char *name) {
+@@ -654,6 +770,7 @@ objc_property_t class_getProperty(Class cls, const char *name) {
  }
  
  objc_property_t *class_copyPropertyList(Class cls, unsigned int *outCount) {
@@ -600,7 +641,7 @@ index 3384051..2ae013f 100644
      if (!cls) { if (outCount) *outCount = 0; return NULL; }
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -677,6 +763,7 @@ const uint8_t *class_getWeakIvarLayout(Class cls) { return cls ? cls_ro(cls)->we
+@@ -677,6 +794,7 @@ const uint8_t *class_getWeakIvarLayout(Class cls) { return cls ? cls_ro(cls)->we
  /* ---- modifying classes ---- */
  
  BOOL class_addMethod(Class cls, SEL name, IMP imp, const char *types) {
@@ -608,7 +649,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name || !imp) return NO;
      class_realize(cls);
      if (class_find_method_here(cls, name)) return NO;
-@@ -691,6 +778,7 @@ BOOL class_addMethod(Class cls, SEL name, IMP imp, const char *types) {
+@@ -691,6 +809,7 @@ BOOL class_addMethod(Class cls, SEL name, IMP imp, const char *types) {
  }
  
  IMP class_replaceMethod(Class cls, SEL name, IMP imp, const char *types) {
@@ -616,7 +657,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name || !imp) return NULL;
      class_realize(cls);
      method_t *m = class_find_method_here(cls, name);
-@@ -705,6 +793,7 @@ IMP class_replaceMethod(Class cls, SEL name, IMP imp, const char *types) {
+@@ -705,6 +824,7 @@ IMP class_replaceMethod(Class cls, SEL name, IMP imp, const char *types) {
  }
  
  BOOL class_addIvar(Class cls, const char *name, size_t size, uint8_t alignment, const char *types) {
@@ -624,7 +665,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name) return NO;
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -732,6 +821,7 @@ BOOL class_addIvar(Class cls, const char *name, size_t size, uint8_t alignment,
+@@ -732,6 +852,7 @@ BOOL class_addIvar(Class cls, const char *name, size_t size, uint8_t alignment,
  }
  
  BOOL class_addProtocol(Class cls, Protocol *protocol) {
@@ -632,7 +673,7 @@ index 3384051..2ae013f 100644
      if (!cls || !protocol) return NO;
      class_realize(cls);
      if (class_conformsToProtocol(cls, protocol)) return NO;
-@@ -756,6 +846,7 @@ static char *property_attributes_string(const objc_property_attribute_t *attrs,
+@@ -756,6 +877,7 @@ static char *property_attributes_string(const objc_property_attribute_t *attrs,
  }
  
  static BOOL add_property(Class cls, const char *name, const objc_property_attribute_t *attrs, unsigned count, bool replace) {
@@ -640,7 +681,7 @@ index 3384051..2ae013f 100644
      if (!cls || !name) return NO;
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -785,12 +876,14 @@ void class_replaceProperty(Class cls, const char *name, const objc_property_attr
+@@ -785,12 +907,14 @@ void class_replaceProperty(Class cls, const char *name, const objc_property_attr
  }
  
  void class_setIvarLayout(Class cls, const uint8_t *layout) {
@@ -655,7 +696,7 @@ index 3384051..2ae013f 100644
      if (!cls) return;
      class_realize(cls);
      if (cls_rw(cls)->flags & RW_RO_OWNED) ((class_ro_t *)cls_rw(cls)->ro)->weakIvarLayout = layout;
-@@ -818,6 +911,7 @@ static Class alloc_class_object(Class super, size_t extraBytes, bool meta) {
+@@ -818,6 +942,7 @@ static Class alloc_class_object(Class super, size_t extraBytes, bool meta) {
  }
  
  Class objc_allocateClassPair(Class super, const char *name, size_t extraBytes) {
@@ -663,7 +704,7 @@ index 3384051..2ae013f 100644
      if (!name || map_find(&named_classes, name)) return Nil;
      if (super) {
          class_realize(super);
-@@ -860,6 +954,7 @@ Class objc_allocateClassPair(Class super, const char *name, size_t extraBytes) {
+@@ -860,6 +985,7 @@ Class objc_allocateClassPair(Class super, const char *name, size_t extraBytes) {
  }
  
  void objc_registerClassPair(Class cls) {
@@ -671,7 +712,7 @@ index 3384051..2ae013f 100644
      if (!cls) return;
      class_realize(cls);
      class_rw_t *rw = cls_rw(cls);
-@@ -875,6 +970,7 @@ Class objc_duplicateClass(Class original, const char *name, size_t extraBytes) {
+@@ -875,6 +1001,7 @@ Class objc_duplicateClass(Class original, const char *name, size_t extraBytes) {
  }
  
  void objc_disposeClassPair(Class cls) {
@@ -679,7 +720,7 @@ index 3384051..2ae013f 100644
      if (!cls) return;
      class_rw_t *rw = cls_rw(cls);
      if (rw->flags & RW_REGISTERED) {
-@@ -1029,6 +1125,7 @@ const char *method_getTypeEncoding(Method m) { return ((method_t *)m)->types; }
+@@ -1029,6 +1156,7 @@ const char *method_getTypeEncoding(Method m) { return ((method_t *)m)->types; }
  struct objc_method_description *method_getDescription(Method m) { return (struct objc_method_description *)m; }
  
  IMP method_setImplementation(Method m, IMP imp) {
@@ -687,7 +728,7 @@ index 3384051..2ae013f 100644
      IMP old = ((method_t *)m)->imp;
      ((method_t *)m)->imp = imp;
      flush_all_caches();
-@@ -1036,6 +1133,7 @@ IMP method_setImplementation(Method m, IMP imp) {
+@@ -1036,6 +1164,7 @@ IMP method_setImplementation(Method m, IMP imp) {
  }
  
  void method_exchangeImplementations(Method m1, Method m2) {
@@ -695,7 +736,7 @@ index 3384051..2ae013f 100644
      if (!m1 || !m2) return;
      IMP t = ((method_t *)m1)->imp;
      ((method_t *)m1)->imp = ((method_t *)m2)->imp;
-@@ -1122,6 +1220,7 @@ const char *class_getImageName(Class cls) {
+@@ -1122,6 +1251,7 @@ const char *class_getImageName(Class cls) {
  }
  
  const char **objc_copyClassNamesForImage(const char *image, unsigned int *outCount) {
@@ -704,7 +745,7 @@ index 3384051..2ae013f 100644
      unsigned n = all_classes.count;
      const char **list = malloc((n + 1) * sizeof(char *));
 diff --git a/runtime/src/dispatch.c b/runtime/src/dispatch.c
-index 26f3201..8332767 100644
+index 26f3201..71e9a9e 100644
 --- a/runtime/src/dispatch.c
 +++ b/runtime/src/dispatch.c
 @@ -11,48 +11,103 @@ static inline uint32_t cache_hash(SEL sel, uint32_t mask) {
@@ -749,16 +790,11 @@ index 26f3201..8332767 100644
 +            if (!s) break;
 +            if (s == sel) { imp = c->entries[i].imp; break; }
 +        }
-     }
++    }
 +    __atomic_fetch_sub(inside, 1, __ATOMIC_SEQ_CST);
 +    return imp;
- }
- 
--static void cache_insert_raw(class_rw_t *rw, SEL sel, IMP imp) {
--    uint32_t i = cache_hash(sel, rw->cacheMask);
--    while (rw->cache[i].sel) i = (i + 1) & rw->cacheMask;
--    rw->cache[i].sel = sel; rw->cache[i].imp = imp;
--    rw->cacheOccupied++;
++}
++
 +/* Call after the table that replaces old is stored. A slot seen idle after that store holds no lookup that began
 + * before it, and a lookup that begins after it loads the new table. */
 +static void cache_retire(method_cache *old) {
@@ -778,10 +814,15 @@ index 26f3201..8332767 100644
 +        if (g->waiting) { cache_garbage.items[kept++] = g; continue; }
 +        free(g->table);
 +        free(g);
-+    }
+     }
 +    cache_garbage.count = kept;
-+}
-+
+ }
+ 
+-static void cache_insert_raw(class_rw_t *rw, SEL sel, IMP imp) {
+-    uint32_t i = cache_hash(sel, rw->cacheMask);
+-    while (rw->cache[i].sel) i = (i + 1) & rw->cacheMask;
+-    rw->cache[i].sel = sel; rw->cache[i].imp = imp;
+-    rw->cacheOccupied++;
 +static void cache_insert_raw(method_cache *c, SEL sel, IMP imp) {
 +    uint32_t i = cache_hash(sel, c->mask);
 +    while (c->entries[i].sel) {
@@ -845,7 +886,7 @@ index 26f3201..8332767 100644
      for (uint32_t i = 0; i < all_classes.count; i++) {
          Class c = (Class)all_classes.items[i];
          cache_flush_one(c);
-@@ -78,24 +134,30 @@ static IMP find_imp_in_hierarchy(Class cls, SEL sel) {
+@@ -78,24 +134,34 @@ static IMP find_imp_in_hierarchy(Class cls, SEL sel) {
      return NULL;
  }
  
@@ -876,11 +917,15 @@ index 26f3201..8332767 100644
  
  IMP class_lookup_imp(Class cls, SEL sel, bool resolve) {
      if (!cls || !sel) return NULL;
++    if (cls_is_ready(cls)) {
++        IMP cached = cache_lookup(cls, sel);
++        if (cached) return cached;
++    }
 +    RUNTIME_LOCKED();
      class_realize(cls);
      IMP imp = cache_lookup(cls, sel);
      if (imp) return imp;
-@@ -156,7 +218,7 @@ IMP objc_msgLookupSuper(struct objc_super *super, SEL sel) {
+@@ -156,7 +222,7 @@ IMP objc_msgLookupSuper(struct objc_super *super, SEL sel) {
  bool obj_has_custom_rr(id obj) {
      Class c = obj->isa;
      class_realize(c);
@@ -1011,7 +1056,7 @@ index 1e3cac5..1ce226f 100644
      for (void **p = SECTION_BEGIN(objc_nlclslist); p < SECTION_END(objc_nlclslist); p++)
          if (*p) class_call_load((Class)*p);
 diff --git a/runtime/src/internal.h b/runtime/src/internal.h
-index 2387d8c..a764733 100644
+index 2387d8c..fa8f90a 100644
 --- a/runtime/src/internal.h
 +++ b/runtime/src/internal.h
 @@ -10,6 +10,7 @@
@@ -1087,7 +1132,7 @@ index 2387d8c..a764733 100644
  } class_rw_t;
  
  #define RW_REALIZED        (1u << 31)
-@@ -79,14 +118,20 @@ typedef struct class_rw_t {
+@@ -79,13 +118,20 @@ typedef struct class_rw_t {
  #define RW_HAS_CXX_DTOR    (1u << 9)
  #define RW_FORBIDS_ASSOC   (1u << 10)
  #define RW_HAS_LOAD        (1u << 11)
@@ -1100,16 +1145,25 @@ index 2387d8c..a764733 100644
  static inline bool cls_is_realized(Class c) { return (*(const uint32_t *)cls_data(c) & RW_REALIZED) != 0; }
  static inline class_rw_t *cls_rw(Class c) { return (class_rw_t *)cls_data(c); }
  static inline const class_ro_t *cls_ro(Class c) {
-     return cls_is_realized(c) ? cls_rw(c)->ro : (const class_ro_t *)cls_data(c);
- }
+-    return cls_is_realized(c) ? cls_rw(c)->ro : (const class_ro_t *)cls_data(c);
++    uintptr_t data = cls_data(c);
++    return (*(const uint32_t *)data & RW_REALIZED) ? ((const class_rw_t *)data)->ro : (const class_ro_t *)data;
++}
 +static inline bool cls_is_ready(Class c) {
 +    uint32_t flags = __atomic_load_n((const uint32_t *)cls_data(c), __ATOMIC_ACQUIRE);
 +    return (flags & (RW_REALIZED | RW_READY)) == (RW_REALIZED | RW_READY);
-+}
+ }
  static inline bool cls_is_meta(Class c) { return (cls_ro(c)->flags & RO_META) != 0; }
  static inline bool cls_is_stub(Class c) { return IS_STUB_CLASS_ISA(c->isa); }
- static inline bool cls_uses_swift_rc(Class c) {
-@@ -163,7 +208,6 @@ void protocol_list_canonicalize(protocol_list_t *list);
+@@ -120,6 +166,7 @@ const char *cls_name(Class cls);
+ Class class_realize(Class cls);                 /* honors the Swift metadata initializer */
+ Class class_realize_without_swift(Class cls);
+ void class_initialize_if_needed(Class cls);     /* +initialize; cls is a non-meta class */
++Class class_awaiting_initialize(id obj);        /* Nil once a message to obj would not wait for +initialize */
+ method_t *method_list_find(method_list_t *list, SEL sel);
+ method_t *class_find_method_here(Class cls, SEL sel);
+ void method_list_fixup(method_list_t *list);
+@@ -163,7 +210,6 @@ void protocol_list_canonicalize(protocol_list_t *list);
  
  /* ---- refcount / weak / assoc / autorelease ---- */
  
@@ -1119,15 +1173,21 @@ index 2387d8c..a764733 100644
  void weak_init(void);
 diff --git a/runtime/src/lock.c b/runtime/src/lock.c
 new file mode 100644
-index 0000000..43ac623
+index 0000000..602c1f3
 --- /dev/null
 +++ b/runtime/src/lock.c
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,59 @@
 +// swift-objc-wasm — Copyright 2026 Corey Earwood and the swift-objc-wasm contributors
 +// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 +#include "internal.h"
 +OBJC_ANCHOR_INIT();
 +
++/* runtime_lock is never held across a call out of the runtime (+initialize, +load, a resolver, a Swift metadata
++ * initializer, a hook); those run under RLOCK_RELEASED, as they may wait on another thread. weak_lock, assoc_lock
++ * and the property locks come before it and are held across the retain and weak-reference messages they send, as on
++ * Darwin. So they send only to an object that class_awaiting_initialize clears, and otherwise give their lock up to
++ * run +initialize: a send that waited there for another thread's +initialize would stop every weak reference,
++ * associated object or dealloc that needs the same lock. The side table locks and sync_table_lock take no lock. */
 +objc_rlock runtime_lock = OBJC_RLOCK_INIT;
 +
 +/* `owner` is read without the mutex, but only the owning thread ever stores its own id there, so a thread finds
@@ -1433,7 +1493,7 @@ index c30763a..994cd53 100644
      protocol_t *p = (protocol_t *)proto;
      if (!(p->flags & PROTOCOL_UNDER_CONSTRUCTION)) return;
 diff --git a/runtime/src/refcount.c b/runtime/src/refcount.c
-index 2e63cf9..52912a2 100644
+index 2e63cf9..06ba929 100644
 --- a/runtime/src/refcount.c
 +++ b/runtime/src/refcount.c
 @@ -8,42 +8,70 @@ OBJC_ANCHOR_INIT();
@@ -1563,7 +1623,7 @@ index 2e63cf9..52912a2 100644
  }
  
  /* ---- ARC entry points ---- */
-@@ -133,25 +169,60 @@ Class objc_opt_class(id obj) { return (Class)objc_send0(obj, SELS.class_); }
+@@ -133,25 +169,68 @@ Class objc_opt_class(id obj) { return (Class)objc_send0(obj, SELS.class_); }
  BOOL objc_opt_isKindOfClass(id obj, Class cls) { return objc_sendb1(obj, SELS.isKindOfClass_, cls); }
  BOOL objc_opt_respondsToSelector(id obj, SEL sel) { return objc_sendb1(obj, SELS.respondsToSelector_, sel); }
  
@@ -1602,10 +1662,18 @@ index 2e63cf9..52912a2 100644
 -    return atomic ? objc_retainAutorelease(*slot) : *slot;
 +    if (!atomic) return *slot;
 +    pthread_mutex_t *lock = property_lock_for(slot);
-+    pthread_mutex_lock(lock);
-+    id value = objc_retain(*slot);
-+    pthread_mutex_unlock(lock);
-+    return objc_autorelease(value);
++    for (;;) {
++        pthread_mutex_lock(lock);
++        id value = *slot;
++        Class waiting = value && obj_has_custom_rr(value) ? class_awaiting_initialize(value) : Nil;
++        if (!waiting) {
++            value = objc_retain(value);
++            pthread_mutex_unlock(lock);
++            return objc_autorelease(value);
++        }
++        pthread_mutex_unlock(lock);
++        class_initialize_if_needed(waiting);
++    }
  }
  
  void objc_setProperty(id self, SEL _cmd, ptrdiff_t offset, id newValue, BOOL atomic, signed char shouldCopy) {
@@ -1631,7 +1699,7 @@ index 2e63cf9..52912a2 100644
      objc_release(old);
  }
  
-@@ -161,10 +232,17 @@ void objc_setProperty_atomic_copy(id self, SEL _cmd, id newValue, ptrdiff_t offs
+@@ -161,10 +240,17 @@ void objc_setProperty_atomic_copy(id self, SEL _cmd, id newValue, ptrdiff_t offs
  void objc_setProperty_nonatomic_copy(id self, SEL _cmd, id newValue, ptrdiff_t offset) { objc_setProperty(self, _cmd, offset, newValue, NO, 1); }
  
  void objc_copyStruct(void *dest, const void *src, ptrdiff_t size, BOOL atomic, BOOL hasStrong) {
@@ -1736,21 +1804,23 @@ index 0000000..08fe64d
 +    return OBJC_SYNC_SUCCESS;
 +}
 diff --git a/runtime/src/weak.c b/runtime/src/weak.c
-index b70ee77..a5c5d64 100644
+index b70ee77..9492705 100644
 --- a/runtime/src/weak.c
 +++ b/runtime/src/weak.c
-@@ -4,6 +4,10 @@
+@@ -4,6 +4,12 @@
  OBJC_ANCHOR_INIT();
  
  static objc_map weak_table;   /* obj -> ptr_vec * of id * locations */
 +/* Held from reading a weak location to retaining its object, and while a deallocating object's locations are
 + * cleared, so a load either retains a live object or finds nil. Recursive: retainWeakReference and
-+ * allowsWeakReference are messages, and may store weak references themselves. */
++ * allowsWeakReference are messages, and may store weak references themselves. Those messages and retain are sent
++ * under it only once class_awaiting_initialize clears their receiver, except in a weak operation nested in one of
++ * them, which cannot give up its caller's lock. */
 +static objc_rlock weak_lock = OBJC_RLOCK_INIT;
  
  void weak_init(void) { map_init(&weak_table, false); }
  
-@@ -21,6 +25,7 @@ static void weak_unregister(id obj, id *loc) {
+@@ -21,6 +27,7 @@ static void weak_unregister(id obj, id *loc) {
  }
  
  void weak_clear(id obj) {
@@ -1758,63 +1828,52 @@ index b70ee77..a5c5d64 100644
      ptr_vec *v = map_get(&weak_table, obj);
      if (!v) return;
      map_remove(&weak_table, obj);
-@@ -37,6 +42,7 @@ static bool obj_allows_weak(id obj) {
+@@ -37,6 +44,11 @@ static bool obj_allows_weak(id obj) {
  }
  
  id objc_storeWeak(id *location, id obj) {
++    if (obj && obj_has_custom_rr(obj) && !rlock_owned(&weak_lock)) {
++        Class waiting = class_awaiting_initialize(obj);
++        if (waiting) class_initialize_if_needed(waiting);
++    }
 +    RLOCK_SCOPE(&weak_lock);
      id old = *location;
      if (old == obj) return obj;
      if (old) weak_unregister(old, location);
-@@ -47,10 +53,15 @@ id objc_storeWeak(id *location, id obj) {
- }
- 
- id objc_storeWeakOrNil(id *location, id obj) { return objc_storeWeak(location, obj); }
--id objc_initWeak(id *location, id val) { *location = nil; return objc_storeWeak(location, val); }
-+id objc_initWeak(id *location, id val) {
-+    RLOCK_SCOPE(&weak_lock);
-+    *location = nil;
-+    return objc_storeWeak(location, val);
-+}
+@@ -51,19 +63,29 @@ id objc_initWeak(id *location, id val) { *location = nil; return objc_storeWeak(
  id objc_initWeakOrNil(id *location, id val) { return objc_initWeak(location, val); }
  
  id objc_loadWeakRetained(id *location) {
-+    RLOCK_SCOPE(&weak_lock);
-     id obj = *location;
-     if (!obj) return nil;
-     if (obj_has_custom_rr(obj)) {
-@@ -64,18 +75,29 @@ id objc_loadWeakRetained(id *location) {
+-    id obj = *location;
+-    if (!obj) return nil;
+-    if (obj_has_custom_rr(obj)) {
+-        if (class_lookup_imp(obj->isa, SELS.retainWeakReference, false))
+-            return objc_sendb0(obj, SELS.retainWeakReference) ? obj : nil;
+-        return objc_retain(obj);
++    bool nested = rlock_owned(&weak_lock);
++    for (;;) {
++        Class waiting = Nil;
++        {
++            RLOCK_SCOPE(&weak_lock);
++            id obj = *location;
++            if (!obj) return nil;
++            if (!obj_has_custom_rr(obj)) return _objc_rootTryRetain(obj) ? obj : nil;
++            if (!nested) waiting = class_awaiting_initialize(obj);
++            if (!waiting) {
++                if (class_lookup_imp(obj->isa, SELS.retainWeakReference, false))
++                    return objc_sendb0(obj, SELS.retainWeakReference) ? obj : nil;
++                return objc_retain(obj);
++            }
++        }
++        class_initialize_if_needed(waiting);
+     }
+-    return _objc_rootTryRetain(obj) ? obj : nil;
+ }
+ 
  id objc_loadWeak(id *location) { return objc_autorelease(objc_loadWeakRetained(location)); }
  
  void objc_destroyWeak(id *location) {
 +    RLOCK_SCOPE(&weak_lock);
      id obj = *location;
      if (obj) weak_unregister(obj, location);
- }
- 
- void objc_copyWeak(id *to, id *from) {
--    id v = objc_loadWeakRetained(from);
--    objc_initWeak(to, v);
-+    id v;
-+    {
-+        RLOCK_SCOPE(&weak_lock);
-+        v = objc_loadWeakRetained(from);
-+        objc_initWeak(to, v);
-+    }
-     objc_release(v);
- }
- 
- void objc_moveWeak(id *to, id *from) {
--    objc_copyWeak(to, from);
--    objc_destroyWeak(from);
--    *from = nil;
-+    id v;
-+    {
-+        RLOCK_SCOPE(&weak_lock);
-+        v = objc_loadWeakRetained(from);
-+        objc_initWeak(to, v);
-+        objc_destroyWeak(from);
-+        *from = nil;
-+    }
-+    objc_release(v);
  }
