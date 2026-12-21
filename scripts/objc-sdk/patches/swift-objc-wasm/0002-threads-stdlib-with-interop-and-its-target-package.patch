@@ -1,0 +1,68 @@
+diff --git a/toolchain/apply-stdlib-patches.py b/toolchain/apply-stdlib-patches.py
+index 1b535bf..4a1185f 100755
+--- a/toolchain/apply-stdlib-patches.py
++++ b/toolchain/apply-stdlib-patches.py
+@@ -226,6 +226,9 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+ """,
+ """    def add_extra_cmake_options(self):
+         self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
++        self.add_objc_interop_cmake_options()
++
++    def add_objc_interop_cmake_options(self):
+         # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
+         objc_runtime = os.environ.get('SWIFT_OBJC_WASM_RUNTIME')
+         if objc_runtime:
+@@ -241,6 +244,14 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+             self.cmake_options.define('SWIFT_INCLUDE_TESTS:BOOL', 'FALSE')
+ """,
+ "SWIFT_OBJC_WASM_RUNTIME"),
++# The threads stdlib (wasm32-wasip1-threads) overrides add_extra_cmake_options for its threading package, so it
++# asks for the interop options from that override.
++("""        self.cmake_options.define('SWIFT_ENABLE_WASI_THREADS:BOOL', 'TRUE')
++""",
++"""        self.cmake_options.define('SWIFT_ENABLE_WASI_THREADS:BOOL', 'TRUE')
++        self.add_objc_interop_cmake_options()
++""",
++"'TRUE')\n        self.add_objc_interop_cmake_options()"),
+ ])
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.py", [
+ ("""    def should_test(self, host_target):
+@@ -258,8 +269,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+ # build-script's SDK stage: with interop on, corelibs Foundation takes its _runtime(_ObjC)
+ # paths (ObjCBool, Selector, NSZone from Apple's ObjectiveC) and does not compile against the
+ # runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
+-# (sdk/assemble-artifactbundle.sh), so build just those, for wasip1 only, and skip
+-# XCTest, Swift Testing and the swift-sdk-generator run.
++# (sdk/assemble-artifactbundle.sh), so build just those, for wasip1 and wasip1-threads, and
++# skip XCTest, Swift Testing and the swift-sdk-generator run.
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [
+ ("""        foundation.build_with_cmake([], self.args.build_variant, [],
+                                     prefer_native_toolchain=not self.args.build_runtime_with_host_compiler,
+@@ -288,16 +299,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+         # Build swift-testing
+ """,
+ "no XCTest or Swift Testing in the interop SDK"),
+-("""            if build_sdk:
+-                target_packages.append((swift_host_triple, wasi_sysroot, package_path))
++("""        swiftc_path = os.path.abspath(self.toolchain.swiftc)
++        toolchain_path = os.path.dirname(os.path.dirname(swiftc_path))
++        swift_run = os.path.join(toolchain_path, 'bin', 'swift-run')
+ """,
+-"""            if build_sdk:
+-                target_packages.append((swift_host_triple, wasi_sysroot, package_path))
+-            if os.environ.get('SWIFT_OBJC_WASM_RUNTIME'):
+-                # libobjc-wasm: wasip1 only; sdk/assemble-artifactbundle.sh builds the bundle.
+-                return
++"""        if os.environ.get('SWIFT_OBJC_WASM_RUNTIME'):
++            # libobjc-wasm: both target packages are built; the bundles are assembled outside
++            # build-script (sdk/assemble-artifactbundle.sh), so the sdk-generator does not run.
++            return
++        swiftc_path = os.path.abspath(self.toolchain.swiftc)
++        toolchain_path = os.path.dirname(os.path.dirname(swiftc_path))
++        swift_run = os.path.join(toolchain_path, 'bin', 'swift-run')
+ """,
+-"wasip1 only; sdk/assemble-artifactbundle.sh builds the bundle"),
++"the bundles are assembled outside\n            # build-script"),
+ ])
+ # ---- wasm32 weak-reference marker and spare bits (runtime ABI constants) ----
+ patch("swift/stdlib/public/SwiftShims/swift/shims/System.h", [
