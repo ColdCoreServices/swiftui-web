@@ -4,6 +4,9 @@ import PackageDescription
 let package = Package(
     name: "ThreadsSmoke",
     targets: [
-        .executableTarget(name: "ThreadsSmoke"),
+        // Library evolution hides Opaque's size from ThreadsSmoke, so Swift lists ThreadsSmoke's class that stores one
+        // for libobjc to realize through a Swift metadata initializer.
+        .target(name: "Opaque", swiftSettings: [.unsafeFlags(["-enable-library-evolution"])]),
+        .executableTarget(name: "ThreadsSmoke", dependencies: ["Opaque"]),
     ]
 )
