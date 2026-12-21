@@ -45,7 +45,7 @@ for src in "$here"/*.c "$here"/*.cpp "$here"/*.m "$here"/*.mm; do
   if [ "$rc" = 0 ]; then
     echo "PASS $name: $(tail -1 "$out/$name.out")"
   else
-    echo "FAIL $name (exit $rc): $(tail -3 "$out/$name.out" | tr '\n' ' ')"; status=1
+    echo "FAIL $name (exit $rc), its whole output:"; sed 's/^/  /' "$out/$name.out"; status=1
   fi
 done
 exit "$status"
