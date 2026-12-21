@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# run.sh <sdk-target-dir> <wasmtime>: builds each C, C++, Objective-C and Objective-C++ program in this directory with
-# the threads SDK whose target directory (<bundle>/<sdk id>/wasm32-unknown-wasip1-threads) is given, using the
-# compiler and linker options of its toolset.json, and runs it under that wasmtime with threads and exceptions on.
-# Prints a PASS or FAIL line per program and exits 1 when any fails. TEST_SECONDS (default 120) stops a program that
-# hangs.
+# run.sh <sdk-target-dir> <wasmtime>: builds each C, C++, Objective-C and Objective-C++ program in this directory (a
+# .arc.m one with ARC) with the threads SDK whose target directory (<bundle>/<sdk id>/wasm32-unknown-wasip1-threads)
+# is given, using the compiler and linker options of its toolset.json, and runs it under that wasmtime with threads
+# and exceptions on. Prints a PASS or FAIL line per program and exits 1 when any fails. TEST_SECONDS (default 120)
+# stops a program that hangs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 T="$(cd "${1:?usage: run.sh <sdk-target-dir> <wasmtime>}" && pwd)"
@@ -29,6 +29,7 @@ for src in "$here"/*.c "$here"/*.cpp "$here"/*.m "$here"/*.mm; do
   name="$(basename "${src%.*}")"
   case "$src" in
     *.c) compile=("$usr/bin/clang" "${common[@]}" "${c_options[@]}") ;;
+    *.arc.m) compile=("$usr/bin/clang" "${common[@]}" "${c_options[@]}" "${objc[@]}" -fobjc-arc) ;;
     *.m) compile=("$usr/bin/clang" "${common[@]}" "${c_options[@]}" "${objc[@]}") ;;
     *.cpp) compile=("$usr/bin/clang++" "${common[@]}" "${cxx_options[@]}") ;;
     *.mm) compile=("$usr/bin/clang++" "${common[@]}" "${cxx_options[@]}" "${objc[@]}") ;;

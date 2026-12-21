@@ -1,0 +1,62 @@
+diff --git a/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp b/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
+index 5eb3f51d3..a0970113f 100644
+--- a/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
++++ b/llvm/lib/Transforms/ObjCARC/ObjCARCOpts.cpp
+@@ -591,6 +591,16 @@ class ObjCARCOpt {
+     }
+   }
+ 
++  // libobjc-wasm: WinEHPrepare turns a call that a catch or cleanup pad holds
++  // without the pad's funclet bundle into unreachable, which under WebAssembly
++  // exceptions traps in the handler; this pass's new calls go through here.
++  CallInst *createCallWithFunclet(Function *Decl, Value *Arg,
++                                  BasicBlock::iterator InsertPt) {
++    SmallVector<OperandBundleDef, 1> BundleList;
++    addOpBundleForFunclet(InsertPt->getParent(), BundleList);
++    return CallInst::Create(Decl, Arg, BundleList, "", InsertPt);
++  }
++
+ #ifndef NDEBUG
+   void GatherStatistics(Function &F, bool AfterOptimization = false);
+ #endif
+@@ -693,9 +703,8 @@ bool ObjCARCOpt::OptimizeInlinedAutoreleaseRVCall(
+   // AutoreleaseRV and RetainRV cancel out, replace UnsafeClaimRV with Release.
+   assert(Class == ARCInstKind::UnsafeClaimRV);
+   Value *CallArg = cast<CallInst>(Inst)->getArgOperand(0);
+-  CallInst *Release =
+-      CallInst::Create(EP.get(ARCRuntimeEntryPointKind::Release), CallArg, "",
+-                       Inst->getIterator());
++  CallInst *Release = createCallWithFunclet(
++      EP.get(ARCRuntimeEntryPointKind::Release), CallArg, Inst->getIterator());
+   assert(IsAlwaysTail(ARCInstKind::UnsafeClaimRV) &&
+          "Expected UnsafeClaimRV to be safe to tail call");
+   Release->setTailCall();
+@@ -991,8 +1000,8 @@ void ObjCARCOpt::OptimizeIndividualCallImpl(Function &F, Instruction *Inst,
+       LLVMContext &C = Inst->getContext();
+ 
+       Function *Decl = EP.get(ARCRuntimeEntryPointKind::Release);
+-      CallInst *NewCall = CallInst::Create(Decl, Call->getArgOperand(0), "",
+-                                           Call->getIterator());
++      CallInst *NewCall = createCallWithFunclet(Decl, Call->getArgOperand(0),
++                                                Call->getIterator());
+       NewCall->setMetadata(MDKindCache.get(ARCMDKindID::ImpreciseRelease),
+                            MDNode::get(C, {}));
+ 
+@@ -2123,7 +2132,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
+           if (Class == ARCInstKind::LoadWeakRetained) {
+             Function *Decl = EP.get(ARCRuntimeEntryPointKind::Retain);
+             CallInst *CI =
+-                CallInst::Create(Decl, EarlierCall, "", Call->getIterator());
++                createCallWithFunclet(Decl, EarlierCall, Call->getIterator());
+             CI->setTailCall();
+           }
+           // Zap the fully redundant load.
+@@ -2153,7 +2162,7 @@ void ObjCARCOpt::OptimizeWeakCalls(Function &F) {
+           if (Class == ARCInstKind::LoadWeakRetained) {
+             Function *Decl = EP.get(ARCRuntimeEntryPointKind::Retain);
+             CallInst *CI =
+-                CallInst::Create(Decl, EarlierCall, "", Call->getIterator());
++                createCallWithFunclet(Decl, EarlierCall, Call->getIterator());
+             CI->setTailCall();
+           }
+           // Zap the fully redundant load.
