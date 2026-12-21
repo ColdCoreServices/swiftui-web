@@ -137,8 +137,7 @@ static void catchAllAndSuperclass(void) {
 }
 
 static void rethrowThroughFinally(void) {
-    /* volatile: in LLVM 21 to 23, -O1 instcombine crashes on a local's PHI in the outer catchswitch block. */
-    volatile int finallyRuns = 0, outer = 0;
+    int finallyRuns = 0, outer = 0;
     @try {
         @try {
             fail(17);

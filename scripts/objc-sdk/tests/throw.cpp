@@ -12,6 +12,35 @@ static int depth(int level) {
     return depth(level - 1) + 1;
 }
 
+// A local changed in a catch (...) that rethrows, read after an outer catch: at -O1 its value reaches the outer
+// handler through a PHI in a catchswitch block, where clang's instcombine had no place to insert and crashed.
+struct Coded {
+    int code;
+};
+static void throwCoded(int code) { throw Coded{code}; }
+static int rethrowFailures = 0;
+static void checkRethrow(int ok, const char *what) {
+    if (!ok) { std::printf("FAILED: %s\n", what); rethrowFailures++; }
+}
+void localSurvivesRethrow() {
+    int handled = 0, outer = 0;
+    try {
+        try {
+            try {
+                throwCoded(17);
+            } catch (Coded &) {
+                throw;
+            }
+        } catch (...) {
+            handled++;
+            throw;
+        }
+    } catch (Coded &coded) {
+        outer = coded.code;
+    }
+    checkRethrow(handled == 1 && outer == 17, "a local changed in a rethrowing catch reaches the outer handler");
+}
+
 constexpr int THREADS = 4;
 constexpr int THROWS = 10000;
 static std::atomic<int> caught{0};
@@ -52,8 +81,10 @@ int main() {
     for (pthread_t thread : threads) pthread_join(thread, nullptr);
     pthread_barrier_destroy(&start);
 
-    bool ok = message == "thrown at depth 2" && caught == THREADS * THROWS && wrong == 0;
-    std::printf("caught: %s; threads caught %d of %d, %d of them another thread's\n", message.c_str(), caught.load(),
-                THREADS * THROWS, wrong.load());
+    localSurvivesRethrow();
+    bool rethrown = rethrowFailures == 0;
+    bool ok = message == "thrown at depth 2" && rethrown && caught == THREADS * THROWS && wrong == 0;
+    std::printf("caught: %s; a local %s a rethrow; threads caught %d of %d, %d of them another thread's\n",
+                message.c_str(), rethrown ? "survives" : "is wrong after", caught.load(), THREADS * THROWS, wrong.load());
     return ok ? 0 : 1;
 }
