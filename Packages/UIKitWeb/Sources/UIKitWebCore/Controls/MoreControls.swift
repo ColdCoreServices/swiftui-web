@@ -438,8 +438,8 @@ open class UIStepper: UIControl {
         if !isContinuous { sendActions(for: .valueChanged) }
     }
 
-    override func pressDidEndOutsideWindow() {
-        super.pressDidEndOutsideWindow()
+    override open func _pressDidEndOutsideWindow(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super._pressDidEndOutsideWindow(touches, with: event)
         repeatTimer?.cancel()
         repeatTimer = nil
         pressedDirection = nil
@@ -714,8 +714,8 @@ open class UIPageControl: UIControl {
         if clamped != currentPage { currentPage = clamped; sendActions(for: .valueChanged) }
     }
 
-    override func pressDidEndOutsideWindow() {
-        super.pressDidEndOutsideWindow()
+    override open func _pressDidEndOutsideWindow(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super._pressDidEndOutsideWindow(touches, with: event)
         dragStart = nil
         scrubbing = false
     }

@@ -223,9 +223,12 @@ open class UIResponder: UIResponderBase {
     open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
 
     /// The finger lifted after the view that took the press left its window during its
-    /// `touchesBegan`: it gets no `touchesEnded`, so this takes that call's path up the chain, and
-    /// a control there stops its press with no action sent.
-    func pressDidEndOutsideWindow() { next?.pressDidEndOutsideWindow() }
+    /// `touchesBegan`: it gets no `touchesEnded`. By default this goes up the chain, where a
+    /// control stops its press with no action sent; a responder that takes `touchesBegan` itself
+    /// overrides it to end its own press. SPI for the frameworks built on UIKitWeb, not UIKit API.
+    open func _pressDidEndOutsideWindow(_ touches: Set<UITouch>, with event: UIEvent?) {
+        next?._pressDidEndOutsideWindow(touches, with: event)
+    }
 
     // MARK: Motion and remote control (the default forwards to the next responder; a page is
     // told of no shake or media key, so these run only when an app calls them)

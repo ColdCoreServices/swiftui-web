@@ -124,6 +124,30 @@ import Foundation
         #expect(!button.isTracking && !button.isHighlighted)
     }
 
+    final class HighlightLog: UIControl {
+        var highlightWrites = 0
+        override var isHighlighted: Bool { didSet { highlightWrites += 1 } }
+    }
+
+    final class PressTaker: UIView {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { superview?.removeFromSuperview() }
+    }
+
+    /// A control whose subview took `touchesBegan` itself never tracked the press, so the end
+    /// leaves its state alone, as `touchesEnded` would.
+    @Test func aControlThatNeverTookThePressKeepsItsState() {
+        let scene = UIKitScene.shared
+        defer { scene.removeAllWindows() }
+        let control = HighlightLog(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        control.addSubview(PressTaker(frame: control.bounds))
+        _ = window(with: control)
+
+        scene.pointerDown(at: CGPoint(x: 50, y: 50), type: .touch, time: 0)
+        #expect(control.superview == nil && !control.isTracking)
+        scene.pointerUp(at: CGPoint(x: 50, y: 50), time: 0.1)
+        #expect(control.highlightWrites == 0)
+    }
+
     final class TrackingLog: UIControl {
         var calls: [String] = []
         override func endTracking(_ touch: UITouch?, with event: UIEvent?) { calls.append("end") }

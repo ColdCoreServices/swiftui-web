@@ -304,4 +304,10 @@ final class _UIHostingView<Content: View>: UIView {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         runtime.pointerUp(at: CGPoint(x: -1, y: -1), time: touches.first?.timestamp ?? 0)
     }
+
+    // Ends the press the way a cancel does: an end at the real point would fire a tap that a view
+    // out of its window does not get.
+    override func _pressDidEndOutsideWindow(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touchesCancelled(touches, with: event)
+    }
 }

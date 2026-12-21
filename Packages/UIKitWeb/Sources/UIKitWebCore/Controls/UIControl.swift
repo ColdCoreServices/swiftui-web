@@ -321,12 +321,12 @@ open class UIControl: UIView {
         sendActions(for: .touchCancel)
     }
 
-    override func pressDidEndOutsideWindow() {
+    override open func _pressDidEndOutsideWindow(_ touches: Set<UITouch>, with event: UIEvent?) {
         longPressTimer?.cancel()
         longPressTimer = nil
         let wasTracking = isTracking
         isTracking = false
-        isHighlighted = false
+        if isHighlighted { isHighlighted = false }
         isTouchInside = false
         if wasTracking { cancelTracking(with: nil) }
     }

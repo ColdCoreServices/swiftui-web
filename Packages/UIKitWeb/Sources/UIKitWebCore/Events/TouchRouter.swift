@@ -113,7 +113,7 @@ final class TouchRouter {
                     // iOS sends a view that left its window during its touchesBegan no touchesEnded when the finger
                     // lifts (measured with simflow's ControlsApp). A view that leaves later is unmeasured and still
                     // hears touchesEnded below.
-                    view.pressDidEndOutsideWindow()
+                    view._pressDidEndOutsideWindow([touch], with: event)
                 } else {
                     touch.view?.touchesEnded([touch], with: event)
                 }

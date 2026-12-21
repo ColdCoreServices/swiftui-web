@@ -239,5 +239,37 @@ import Foundation
         UIKitScene.shared.activate(semanticsIdentifier: button.identifier)
         #expect(model.count == 2)
     }
+
+    @MainActor final class PressLog {
+        var pressing: [Bool] = []
+        weak var host: UIView?
+    }
+
+    /// A hosting view that its content takes out of the window as a press begins hears no
+    /// `touchesEnded` at the lift, as a UIKit view would not, and still ends the hosted press.
+    @Test func aPressThatTakesTheHostOutOfItsWindowStillEnds() {
+        let scene = UIKitScene.shared
+        scene.removeAllWindows()
+        defer { scene.removeAllWindows() }
+        scene.configureScreen(size: CGSize(width: 300, height: 300), scale: 2)
+        let log = PressLog()
+        let content = Color.red.frame(width: 300, height: 300)
+            .onLongPressGesture(minimumDuration: 1, perform: {}, onPressingChanged: { down in
+                log.pressing.append(down)
+                if down { log.host?.removeFromSuperview() }
+            })
+        let controller = UIHostingController(rootView: AnyView(content))
+        log.host = controller.view
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        scene.layout(in: CGSize(width: 300, height: 300))
+        _ = scene.render(scale: 2)
+
+        scene.pointerDown(at: CGPoint(x: 150, y: 150), type: .touch, time: 1)
+        #expect(controller.view.window == nil && log.pressing == [true])
+        scene.pointerUp(at: CGPoint(x: 150, y: 150), time: 1.1)
+        #expect(log.pressing == [true, false])
+    }
 }
 #endif
