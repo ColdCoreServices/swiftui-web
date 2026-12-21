@@ -20,7 +20,7 @@ free_gb="$(df --output=avail -BG "$WORK" | tail -n 1 | tr -dc '0-9')"
 mkdir -p "$OUT"
 curl -fsSL --retry 3 -o "$OUT/upstream.tar.gz" "$UPSTREAM_ASSET"
 echo "$OBJC_SHA256  $OUT/upstream.tar.gz" | sha256sum -c -
-if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+if [ -n "${GITHUB_REPOSITORY:-}" ] && [ "${PUBLISH:-true}" = true ]; then
   : "${GH_TOKEN:?the deps step needs GH_TOKEN to look for the release $RELEASE_TAG}"
   if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
     fail "the release $RELEASE_TAG exists; raise REVISION to publish a new build"
