@@ -30,21 +30,15 @@ case "$host" in
     stock_tools="stock driver and its libraries: swift.org $SWIFT_TAG for debian12"
     ;;
   macos-arm64)
-    : "${MACOS_CLANG:?the Mac bundle needs MACOS_CLANG, the clang-21 that clang-macos.sh builds}"
-    up="$(upstream_bundle)"
-    [ -f "$half/upstream-patch-series" ] || fail "$half has no upstream-patch-series; build it with this wasm-half.sh"
-    check_upstream_series "$up" "$(cat "$half/upstream-patch-series")"
-    mac="$up/$UPSTREAM_SDK_ID/wasm32-unknown-wasip1/swift.xctoolchain/usr"
-    [ -x "$mac/bin/swift-frontend" ] || fail "the $OBJC_TAG bundle has no compiler at $mac/bin, so its layout has changed"
+    : "${MACOS_TOOLS:?the Mac bundle needs MACOS_TOOLS, the usr directory of the tools that compiler-macos.sh builds}"
+    [ -x "$MACOS_TOOLS/bin/swift-frontend" ] || fail "$MACOS_TOOLS has no bin/swift-frontend; run compiler-macos.sh first"
     # Through tar, not cp -R: swift, swiftc and the other aliases are hard links to two binaries, and cp copies each.
     mac_parts=(bin lib/swift/host lib/swift/macosx lib/clang)
-    if [ -f "$mac/lib/libzstd.1.dylib" ]; then mac_parts+=(lib/libzstd.1.dylib); fi
+    if [ -f "$MACOS_TOOLS/lib/libzstd.1.dylib" ]; then mac_parts+=(lib/libzstd.1.dylib); fi
     mkdir -p "$USR/lib/swift"
-    (cd "$mac" && tar -cf - "${mac_parts[@]}") | (cd "$USR" && tar -xf -)
-    rm -f "$USR/bin/clang-21"
-    cp "$MACOS_CLANG" "$USR/bin/clang-21"
-    host_tools="macos-arm64, swift-objc-wasm $OBJC_TAG's, with clang-21 rebuilt with this repository's clang patch"
-    stock_tools=""
+    (cd "$MACOS_TOOLS" && tar -cf - "${mac_parts[@]}") | (cd "$USR" && tar -xf -)
+    host_tools="macos-arm64, built from $SWIFT_TAG with swift-objc-wasm's and this repository's patches"
+    stock_tools="stock driver and its libraries: swift.org $SWIFT_TAG for macOS"
     ;;
 esac
 

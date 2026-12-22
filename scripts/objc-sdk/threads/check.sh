@@ -31,6 +31,7 @@ if [ "$host" = linux-x86_64 ]; then
   check_bundle_stands_alone
 else
   check_macos_minimum "$USR/bin/clang-21"
+  check_macos_minimum "$USR/bin/swift-frontend"
 fi
 command -v swift >/dev/null || fail "check.sh needs swift $SWIFT_VERSION on PATH to build the Swift package test"
 

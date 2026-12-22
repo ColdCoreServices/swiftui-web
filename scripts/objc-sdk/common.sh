@@ -93,3 +93,53 @@ upstream_bundle() {
   fi
   echo "$dir/$UPSTREAM_SDK_ID.artifactbundle"
 }
+
+prepare_sources() {
+  [ -d "$OBJC/.git" ] || git clone --quiet https://github.com/iamcgn/swift-objc-wasm.git "$OBJC"
+  git -C "$OBJC" checkout --quiet --force --detach "$OBJC_COMMIT"
+  git -C "$OBJC" clean -fdq
+  [ "$(git -C "$OBJC" rev-parse "$OBJC_TAG^{commit}")" = "$OBJC_COMMIT" ] ||
+    fail "swift-objc-wasm's tag $OBJC_TAG does not name commit $OBJC_COMMIT"
+  if [ "$VARIANT" = threads ]; then
+    git -C "$OBJC" apply "$OBJC_SDK_SCRIPTS/patches/swift-objc-wasm"/*.patch
+  fi
+
+  mkdir -p "$SRC"
+  (
+    cd "$SRC" || exit 1
+    [ -d swift/.git ] || git clone --quiet --depth 1 --branch "$SWIFT_TAG" https://github.com/swiftlang/swift.git swift
+    python3 "$OBJC_SDK_SCRIPTS/linux/checkout.py" "$SRC" "$SWIFT_TAG" "$SWIFT_SCHEME"
+
+    export GIT_AUTHOR_NAME=objc-sdk-linux GIT_AUTHOR_EMAIL=objc-sdk-linux@users.noreply.github.com
+    export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+    subject="swift-objc-wasm $OBJC_TAG patch series"
+    # Give both trees the digest of every patch here, not of patches/$repo: patches/swift-objc-wasm/0002 reaches swift
+    # through apply-stdlib-patches.py below, which skips a tree it has patched before, so only a changed subject
+    # stops an old tree from building with an edited patch.
+    if [ "$VARIANT" = threads ]; then
+      subject+=" and the threads patches, sha256 $(our_patches_sha256 | cut -c1-12)"
+    fi
+    for repo in swift llvm-project; do
+      ours=()
+      if [ "$VARIANT" = threads ] && [ -d "$OBJC_SDK_SCRIPTS/patches/$repo" ]; then
+        ours=("$OBJC_SDK_SCRIPTS/patches/$repo"/*.patch)
+      fi
+      if [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse "$SWIFT_TAG^{commit}")" ]; then
+        # Do not use `git am` here: swift/0001-0003 and llvm-project/0001 are plain `git diff` files with no mail
+        # header, and `git am` stops on them with "Patch format detection failed."
+        git -C "$repo" apply --3way "$OBJC/patches/$repo"/*.patch
+        if [ "${#ours[@]}" -gt 0 ]; then
+          git -C "$repo" apply --3way "${ours[@]}"
+        fi
+        git -C "$repo" add -A
+        git -C "$repo" commit --quiet -m "$subject"
+      fi
+      [ "$(git -C "$repo" log -1 --format=%s)" = "$subject" ] ||
+        fail "$SRC/$repo holds another build's patches, not \"$subject\"; run git -C $SRC/$repo reset --hard $SWIFT_TAG and git -C $SRC/$repo clean -fd, then build again"
+    done
+  )
+  python3 "$OBJC/toolchain/apply-patches.py" "$SRC"
+  if [ "$VARIANT" = threads ]; then
+    python3 "$OBJC/toolchain/apply-stdlib-patches.py" "$SRC"
+  fi
+}

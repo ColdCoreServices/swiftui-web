@@ -23,8 +23,6 @@ T="$OUT/wasm-half/$TRIPLE"
 S="$T/swift.xctoolchain/usr/lib/swift_static"
 lib="$T/WASI.sdk/lib/$CLANG_TRIPLE"
 rm -rf "$OUT/wasm-half" && mkdir -p "$S"
-# bundle.sh checks the Mac tools' bundle against this; the Mac has no $OBJC checkout to read the patches from.
-echo "$series" > "$OUT/wasm-half/upstream-patch-series"
 
 # Remove build-script's libc++ headers from both include/c++ and include/$CLANG_TRIPLE/c++: its __config_site turns
 # exceptions off, and a copy left in either directory can shadow the exceptions build's headers.
@@ -94,8 +92,6 @@ cat > "$T/swift-sdk.json" <<JSON
 }
 JSON
 
-git -C "$SRC/llvm-project" diff "$SWIFT_TAG" -- clang llvm > "$OUT/wasm-half/clang.patch"
-[ -s "$OUT/wasm-half/clang.patch" ] || fail "llvm-project has no changes from $SWIFT_TAG, so the clang patches were not applied"
 cp "$OBJC/LICENSE.txt" "$OBJC/NOTICE.txt" "$OBJC/THIRD_PARTY_NOTICES.md" "$OUT/wasm-half/"
 tar -C "$OUT" -czf "$OUT/wasm-half.tar.gz" wasm-half
 echo "the WebAssembly half: $(du -sh "$T" | cut -f1); $(ls "$S/wasi" | wc -l | tr -d ' ') entries in swift_static/wasi"
