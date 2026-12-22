@@ -55,7 +55,12 @@ swift sdk install --swift-sdks-path "$sdks" "$TAR"
 package="$OBJC_SDK_SCRIPTS/tests/swift"
 scratch="$OUT/swift-test-build"
 build=(swift build --package-path "$package" --scratch-path "$scratch" --swift-sdks-path "$sdks" --swift-sdk "$SDK_ID" -c release)
-"${build[@]}"
+if ! "${build[@]}" --target CxxCaller; then
+  echo "FAIL CxxCaller: swift-frontend does not compile a C++-interop call that may throw (patches/swift/0001)"
+  exit 1
+fi
+echo "PASS CxxCaller: swift-frontend compiles a C++-interop call that may throw"
+"${build[@]}" --product ThreadsSmoke
 program="$("${build[@]}" --show-bin-path)/ThreadsSmoke.wasm"
 if ! "$OBJC_SDK_SCRIPTS/tests/wasm-run.sh" "$wasmtime" "$program"; then
   echo "FAIL ThreadsSmoke"
