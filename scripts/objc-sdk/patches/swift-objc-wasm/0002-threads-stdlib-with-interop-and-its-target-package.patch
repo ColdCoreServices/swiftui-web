@@ -1,5 +1,5 @@
 diff --git a/toolchain/apply-stdlib-patches.py b/toolchain/apply-stdlib-patches.py
-index 1b535bf..91e5764 100755
+index 1b535bf..545c117 100755
 --- a/toolchain/apply-stdlib-patches.py
 +++ b/toolchain/apply-stdlib-patches.py
 @@ -191,6 +191,17 @@ if "__wasm__" not in s:
@@ -47,18 +47,20 @@ index 1b535bf..91e5764 100755
  ])
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.py", [
  ("""    def should_test(self, host_target):
-@@ -258,8 +289,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -257,9 +288,9 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [("        swift_flags = ['-sdk', wasi_sysroot, '-resource-dir',\n                       swift_resource_dir] + extra_swift_flags\n        c_flags = ['-resource-dir', clang_resource_dir]\n        cxx_flags = c_flags + ['-fno-exceptions']\n", "        swift_flags = ['-sdk', wasi_sysroot, '-resource-dir',\n                       swift_resource_dir] + extra_swift_flags\n        c_flags = ['-resource-dir', clang_resource_dir]\n        cxx_flags = c_flags + ['-fno-exceptions']\n        # libobjc-wasm: everything built against the interop stdlib must also\n        # compile with Objective-C interop on.\n        objc_runtime = os.environ.get('SWIFT_OBJC_WASM_RUNTIME')\n        if objc_runtime:\n            objc_include = os.path.join(objc_runtime, 'include')\n            swift_flags += ['-Xfrontend', '-enable-objc-interop',\n                            '-Xfrontend', '-disable-objc-attr-requires-foundation-module',\n                            '-I', objc_include, '-Xcc', '-I' + objc_include]\n            c_flags += ['-fobjc-runtime=ios-7.0', '-I' + objc_include]\n            cxx_flags += ['-fobjc-runtime=ios-7.0', '-I' + objc_include]\n", "SWIFT_OBJC_WASM_RUNTIME")])
  # build-script's SDK stage: with interop on, corelibs Foundation takes its _runtime(_ObjC)
  # paths (ObjCBool, Selector, NSZone from Apple's ObjectiveC) and does not compile against the
- # runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
+-# runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
 -# (sdk/assemble-artifactbundle.sh), so build just those, for wasip1 only, and skip
 -# XCTest, Swift Testing and the swift-sdk-generator run.
-+# (sdk/assemble-artifactbundle.sh), so build just those, for wasip1 and wasip1-threads, and
-+# skip XCTest, Swift Testing and the swift-sdk-generator run.
++# runtime's Foundation-lite. The interop SDKs ship only swift-foundation's modules (wasip1:
++# sdk/assemble-artifactbundle.sh; wasip1-threads: swiftui-web's scripts/objc-sdk/threads), so build
++# just those, for wasip1 and wasip1-threads, and skip XCTest, Swift Testing and the swift-sdk-generator run.
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [
  ("""        foundation.build_with_cmake([], self.args.build_variant, [],
                                      prefer_native_toolchain=not self.args.build_runtime_with_host_compiler,
-@@ -288,16 +319,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -288,16 +319,20 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
          # Build swift-testing
  """,
  "no XCTest or Swift Testing in the interop SDK"),
@@ -75,7 +77,8 @@ index 1b535bf..91e5764 100755
 -                return
 +"""        if os.environ.get('SWIFT_OBJC_WASM_RUNTIME'):
 +            # libobjc-wasm: both target packages are built; the bundles are assembled outside
-+            # build-script (sdk/assemble-artifactbundle.sh), so the sdk-generator does not run.
++            # build-script (wasip1: sdk/assemble-artifactbundle.sh; wasip1-threads: swiftui-web's
++            # scripts/objc-sdk/threads), so the sdk-generator does not run.
 +            return
 +        swiftc_path = os.path.abspath(self.toolchain.swiftc)
 +        toolchain_path = os.path.dirname(os.path.dirname(swiftc_path))
