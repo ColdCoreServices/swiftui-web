@@ -155,19 +155,27 @@ public enum DisplayListEncoder {
         return out
     }
 
-    /// The CSS family the system font resolves to. A host whose drawing is replayed on another
-    /// machine sets one bundled face here before the first layout, so both measure the same glyphs.
-    nonisolated(unsafe) public static var systemFamily = "-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif"
+    /// The one face every font resolves to, set by a host whose drawing is replayed on another
+    /// machine before the first layout. Any other family (a system design, a custom name, a
+    /// bundled font) would resolve through each machine's own fonts, so the replay would draw
+    /// glyphs where the measured lines do not fit them.
+    nonisolated(unsafe) public static var pinnedFamily: String?
 
     /// The CSS `font` shorthand for a display font (browser painters and text engines).
-    public static func cssFont(_ font: DisplayFont) -> String {
+    public static func cssFont(_ font: DisplayFont) -> String { cssFont(font, pinned: pinnedFamily) }
+
+    public static func cssFont(_ font: DisplayFont, pinned: String?) -> String {
         let family: String
-        switch font.family {
-        case "system": family = systemFamily
-        case "system-rounded": family = "ui-rounded, -apple-system, system-ui, sans-serif"
-        case "system-serif": family = "ui-serif, 'New York', Georgia, serif"
-        case "system-monospaced": family = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
-        default: family = "'\(font.family)', -apple-system, system-ui, sans-serif"
+        if let pinned {
+            family = pinned
+        } else {
+            switch font.family {
+            case "system": family = "-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif"
+            case "system-rounded": family = "ui-rounded, -apple-system, system-ui, sans-serif"
+            case "system-serif": family = "ui-serif, 'New York', Georgia, serif"
+            case "system-monospaced": family = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+            default: family = "'\(font.family)', -apple-system, system-ui, sans-serif"
+            }
         }
         let size = font.size == font.size.rounded() ? "\(Int(font.size))" : "\(font.size)"
         let css = "\(font.italic ? "italic " : "")\(font.weight) \(size)px \(family)"

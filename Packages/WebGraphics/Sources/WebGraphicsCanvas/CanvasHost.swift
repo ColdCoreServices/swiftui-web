@@ -153,10 +153,10 @@ public final class CanvasSceneHost {
         Bundle._hostLocalizations = (languages: scene.assetCatalog.localizations, source: scene.assetCatalog.sourceLanguage)
         loadFonts(scene.assetCatalog, base: window.__swiftuiwebAssets.object?.base.string ?? "")
         // A page whose frames are replayed elsewhere (`__swiftuiwebDebug.layerCommits`) names one
-        // bundled face for the system font before the first layout, and loads it itself; text
-        // measured before the face arrived is measured again once the document's fonts settle.
+        // face every font draws in before the first layout, and loads it itself; text measured
+        // before the face arrived is measured again once the document's fonts settle.
         if let family = window.__swiftuiwebSystemFont.string {
-            DisplayListEncoder.systemFamily = family
+            DisplayListEncoder.pinnedFamily = family
             let settled = JSClosure { [weak self] _ in
                 MainActor.assumeIsolated { self?.textLayoutsNeedMeasuring() }
                 return .undefined
@@ -884,12 +884,15 @@ public final class CanvasSceneHost {
         overlayStart = painted
         updateOverlay()
         updateHostElements()
-        mark(nil)
+        let overlaid = now
+        mark("commit")
         lastDisplayList = list
         commitLayers(wall: time * 1000)
+        mark(nil)
         frameCount += 1
         frameMillis = (now - time) * 1000
-        framePhases = [(laidOut - time) * 1000, (rendered - laidOut) * 1000, (painted - rendered) * 1000 - jsPaintMillis, jsPaintMillis, semanticsMillis, (now - painted) * 1000 - semanticsMillis]
+        framePhases = [(laidOut - time) * 1000, (rendered - laidOut) * 1000, (painted - rendered) * 1000 - jsPaintMillis, jsPaintMillis, semanticsMillis,
+                       (overlaid - painted) * 1000 - semanticsMillis, (now - overlaid) * 1000]
         // The first frame is on screen: a loading screen in the page can go (`index.html`
         // listens for `swiftuiwebready` on the container; it bubbles to the document).
         if frameCount == 1, let event = window.CustomEvent.function {
@@ -945,10 +948,10 @@ public final class CanvasSceneHost {
 
     /// Layout + paint time of the most recent frame in milliseconds (debug bridge), and its
     /// split into layout, display list, encode (the typed array and the bridge), the painter's
-    /// Canvas2D loop, semantics walk and overlay DOM milliseconds; the gap since the previous
-    /// animation frame.
+    /// Canvas2D loop, semantics walk, overlay DOM and layer-tree commit milliseconds; the gap since
+    /// the previous animation frame.
     public private(set) var frameMillis: Double = 0
-    public private(set) var framePhases: [Double] = [0, 0, 0, 0, 0, 0]
+    public private(set) var framePhases: [Double] = [0, 0, 0, 0, 0, 0, 0]
     public private(set) var frameGapMillis: Double = 0
     private var overlayStart: Double = 0
     private var semanticsMillis: Double = 0
@@ -1890,9 +1893,10 @@ public final class CanvasSceneHost {
         let frameMillis = JSClosure { [weak self] _ in .number(self?.frameMillis ?? 0) }
         let framePhases = JSClosure { [weak self] _ in
             let object = JSObject.global.Object.function!.new()
-            let phases = self?.framePhases ?? [0, 0, 0, 0, 0, 0]
+            let phases = self?.framePhases ?? [0, 0, 0, 0, 0, 0, 0]
             object.layout = .number(phases[0]); object.render = .number(phases[1]); object.encode = .number(phases[2])
             object.paint = .number(phases[3]); object.semantics = .number(phases[4]); object.overlay = .number(phases[5])
+            object.commit = .number(phases[6])
             object.gap = .number(self?.frameGapMillis ?? 0)
             object.ops = .number(Double(self?.lastOpCount ?? 0))
             // Why the frame laid out (or "moved"/"repaint"), with the pass's measurements and memo misses.

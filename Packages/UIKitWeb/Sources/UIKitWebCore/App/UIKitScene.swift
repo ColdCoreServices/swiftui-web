@@ -358,8 +358,14 @@ public final class UIKitScene: HostedScene {
     /// Frames published under a name for tests (`UIView.publishFrame(as:)`).
     var probes: [String: CGRect] = [:]
 
+    /// Whether anything but the animation clock asked for a frame since the last layer-tree commit (the commit
+    /// walks the tree only then). Every model change asks through `setNeedsFrame`; the clock asks through
+    /// `setNeedsRepaint`, and a group that finishes or is dropped sets this itself.
+    var layerTreeChanged = true
+
     /// Asks the host for a frame (and every host of a tree hosted elsewhere).
     public func setNeedsFrame() {
+        layerTreeChanged = true
         for entry in hostedTrees { entry.tree?.sceneNeedsFrame() }
         requestHostFrame()
     }
@@ -459,17 +465,29 @@ public final class UIKitScene: HostedScene {
         let style = UIScreen.main.traitCollection.userInterfaceStyle
         // The screen behind the windows is black, as on a device.
         if background { list.append(.fillRect(context.absoluteRect(UIScreen.main.bounds), .black)) }
-        for window in windows where !window.isHidden {
+        for window in compositedWindows {
             window.layer.paint(into: &list, context: context, style: style)
         }
-        focusSystem.paintFocusRing(into: &list, context: context)
-        paintDragPreview(into: &list, context: context, style: style)
+        paintOverlays(into: &list, context: context, style: style)
         return list
     }
 
+    var compositedWindows: [UIWindow] { windows.filter { !$0.isHidden } }
+
+    /// Paint anything new over the windows here, not in `render`: the layer-tree commit sends only what this paints.
+    func paintOverlays(into list: inout DisplayList, context: PaintContext, style: UIUserInterfaceStyle) {
+        focusSystem.paintFocusRing(into: &list, context: context)
+        paintDragPreview(into: &list, context: context, style: style)
+    }
+
     public func layerCommit(scale: CGFloat, wall: Double, reset: Bool) -> String? {
-        layerCommitter.commit(windows: windows.filter { !$0.isHidden }, running: animationGroups, size: UIScreen.main.bounds.size,
-                              scale: scale, style: UIScreen.main.traitCollection.userInterfaceStyle, at: animationTime, wall: wall, reset: reset)
+        let style = UIScreen.main.traitCollection.userInterfaceStyle
+        var overlays = DisplayList()
+        if reset || layerTreeChanged { paintOverlays(into: &overlays, context: PaintContext(origin: .zero, scale: scale), style: style) }
+        let commit = layerCommitter.commit(windows: compositedWindows, overlays: overlays, running: animationGroups, size: UIScreen.main.bounds.size,
+                                           scale: scale, style: style, at: animationTime, wall: wall, reset: reset, treeChanged: layerTreeChanged)
+        layerTreeChanged = false
+        return commit
     }
 
     /// The drag in flight (Events/DragDrop.swift).

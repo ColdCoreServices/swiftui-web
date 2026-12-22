@@ -311,8 +311,9 @@ extension CALayer {
 extension UIKitScene {
     /// Runs the animation groups by `elapsed` seconds; true while any still runs.
     func advanceAnimations(elapsed: Double) -> Bool {
-        // Moved by the same steps as every group, so a viewer running a group from a commit stamped
-        // with it settles when the group does, however late frames come (LayerTreeCommit.swift).
+        // Moved by the same steps as every group. A step capped below the frame's wall time puts the
+        // clock behind the wall, and the next layer-tree commit re-anchors a viewer extrapolating
+        // from the last one (LayerTreeCommit.swift), so it settles when the group does.
         animationTime += elapsed
         guard !animationGroups.isEmpty else { return false }
         // A group whose layers are all gone ends unfinished, as UIKit ends an animation that leaves
@@ -333,6 +334,8 @@ extension UIKitScene {
         }
         let finished = animationGroups.filter { !$0.advance(by: elapsed) }
         animationGroups.removeAll { group in finished.contains { $0 === group } }
+        // A group leaving changes which groups the layers carry, which only a tree walk sees.
+        if !orphaned.isEmpty || !finished.isEmpty { layerTreeChanged = true }
         // The canvas host paints only when asked, so a step that moved presented values must ask (or
         // the screen keeps a stale frame), while one whose groups all wait in their delay must not
         // (an unchanged screen would repaint every frame).

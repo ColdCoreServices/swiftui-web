@@ -6,6 +6,14 @@ import Testing
 import UIKit
 @testable import UIKitWebCore
 
+@MainActor private final class CountingLayer: CALayer {
+    var displays = 0
+    override func displayIfNeeded() {
+        displays += 1
+        super.displayIfNeeded()
+    }
+}
+
 @Suite @MainActor struct LayerTreeCommitTests {
     private func scene() -> (UIKitScene, UIView) {
         let scene = UIKitScene.shared
@@ -45,8 +53,8 @@ import UIKit
         let sent = layers(first).first { $0["id"] as? Int == view.layer.sceneID }
         #expect(sent?["background"] as? [Double] == [1, 0, 0, 1])
         #expect(sent?["parent"] as? Int == root.layer.sceneID)
-        // Scrolled origin 10.25 rounds to 10.5 at 2 pixels a point: the phase is the quarter point left over.
-        #expect((sent?["phase"] as? [String: Double])?["x"] == -0.25)
+        // Scrolled origin 10.25 is 20.5 device pixels at 2 a point: the phase is the half pixel above pixel 20.
+        #expect((sent?["phase"] as? [String: Double])?["x"] == 0.25)
         #expect(commit(scene) == nil)
     }
 
@@ -106,6 +114,97 @@ import UIKit
         let id = try #require(groups(commit(scene)).first?["id"] as? Int)
         _ = scene.advanceFrame(elapsed: 0.3)
         #expect(commit(scene)?["ended"] as? [Int] == [id])
+    }
+
+    @Test func aHiddenMaskIsSentHiddenSoItHidesWhatItMasks() throws {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        let mask = CALayer()
+        mask.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
+        mask.backgroundColor = UIColor.black.cgColor
+        mask.isHidden = true
+        view.layer.mask = mask
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let sent = try #require(layers(commit(scene, reset: true)).first { $0["id"] as? Int == mask.sceneID })
+        #expect(sent["maskOf"] as? Int == view.layer.sceneID)
+        #expect(sent["hidden"] as? Bool == true)
+    }
+
+    @Test func aLayerWithNoFinitePlaceIsNotSent() {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        view.layer.position = CGPoint(x: CGFloat.nan, y: 10)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        #expect(!layers(commit(scene, reset: true)).contains { $0["id"] as? Int == view.layer.sceneID })
+    }
+
+    @Test func theFocusRingCrossesAsARootAfterTheWindows() throws {
+        let (scene, root) = scene()
+        let button = UIButton(type: .system, primaryAction: UIAction(title: "Go") { _ in })
+        button.frame = CGRect(x: 20, y: 20, width: 100, height: 32)
+        root.addSubview(button)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        #expect(scene.keyDown(KeyEvent(key: .tab, characters: "", modifiers: [])))
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let overlay = try #require(layers(commit(scene)).first { $0["id"] as? Int == LayerTreeCommitter.overlayID })
+        #expect(overlay["parent"] is NSNull)
+        #expect(overlay["index"] as? Int == 1)
+        #expect(((overlay["content"] as? [String: Any])?["ops"] as? [Double])?.isEmpty == false)
+        button.removeFromSuperview()
+        scene.layout(in: CGSize(width: 320, height: 400))
+        #expect((commit(scene)?["remove"] as? [Int])?.contains(LayerTreeCommitter.overlayID) == true)
+    }
+
+    @Test func aCappedStepReanchorsTheViewersClock() throws {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) { view.alpha = 0 }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let start = try #require(scene.layerCommit(scale: 2, wall: 1000, reset: false))
+        let startAt = try #require((try JSONSerialization.jsonObject(with: Data(start.utf8)) as? [String: Any])?["at"] as? Double)
+        _ = scene.advanceFrame(elapsed: 0.016)
+        #expect(scene.layerCommit(scale: 2, wall: 1016, reset: false) == nil)
+        // A 250 ms frame is capped at 100 ms: the clock falls behind the wall, and a commit with no changes re-anchors it.
+        _ = scene.advanceFrame(elapsed: 0.1)
+        let json = try #require(scene.layerCommit(scale: 2, wall: 1266, reset: false))
+        let anchor = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(abs((anchor["at"] as? Double ?? 0) - (startAt + 0.116)) < 1e-9)
+        #expect(anchor["wall"] as? Double == 1266)
+        #expect(anchor["layers"] == nil && anchor["groups"] == nil)
+    }
+
+    @Test func aFrameThatOnlyMovesTheClockDoesNotWalkTheTree() throws {
+        let (scene, root) = scene()
+        let counted = CountingLayer()
+        counted.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+        root.layer.addSublayer(counted)
+        let view = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) { view.alpha = 0 }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = scene.layerCommit(scale: 2, wall: 0, reset: false)
+        let visits = counted.displays
+        _ = scene.advanceFrame(elapsed: 0.016)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = scene.layerCommit(scale: 2, wall: 16, reset: false)
+        #expect(counted.displays == visits)
+        counted.backgroundColor = UIColor.blue.cgColor
+        _ = scene.advanceFrame(elapsed: 0.016)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let sent = layers(commit(scene)).first { $0["id"] as? Int == counted.sceneID }
+        #expect(sent?["background"] as? [Double] == [0, 0, 1, 1])
+    }
+
+    @Test func aPinnedFaceIsEveryFamily() {
+        for family in ["system", "system-rounded", "system-serif", "system-monospaced", "HelveticaNeue-Bold"] {
+            let font = DisplayFont(ResolvedFont(family: family, size: 17, weight: .regular, italic: false, textStyle: nil, profile: "iOS"))
+            #expect(DisplayListEncoder.cssFont(font, pinned: "Inter, sans-serif") == "400 17px Inter, sans-serif")
+            #expect(!DisplayListEncoder.cssFont(font, pinned: nil).contains("Inter"))
+        }
     }
 
     @Test func aScrubbedAnimatorIsSentAgainStopped() throws {

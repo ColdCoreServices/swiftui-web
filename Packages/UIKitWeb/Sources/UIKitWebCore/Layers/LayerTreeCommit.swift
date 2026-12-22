@@ -31,10 +31,14 @@ final class LayerTreeCommitter {
         var running: Bool
     }
 
+    /// The layer id of what the scene paints over its windows (the focus ring, a drag preview); `nextID` starts at 1.
+    static let overlayID = 0
+
     private var layers: [Int: SentLayer] = [:]
     private var groups: [Int: SentGroup] = [:]
     private var size: CGSize?
     private var scale: CGFloat?
+    private var anchor: (at: Double, wall: Double)?
 
     /// One commit's walk: the updates in tree order, the layers and groups it saw.
     @MainActor private struct Walk {
@@ -48,8 +52,10 @@ final class LayerTreeCommitter {
         }
     }
 
-    func commit(windows: [UIWindow], running: [UIViewAnimationGroup], size: CGSize, scale: CGFloat,
-                style: UIUserInterfaceStyle, at: Double, wall: Double, reset requested: Bool) -> String? {
+    /// `treeChanged` is false when only the animation clock moved since the last commit: the model, and so every
+    /// layer the viewer holds, is as sent, and only the groups are looked at.
+    func commit(windows: [UIWindow], overlays: DisplayList, running: [UIViewAnimationGroup], size: CGSize, scale: CGFloat,
+                style: UIUserInterfaceStyle, at: Double, wall: Double, reset requested: Bool, treeChanged: Bool) -> String? {
         // The viewer sizes its canvas only from a reset.
         let reset = requested || size != self.size || scale != self.scale
         if reset {
@@ -58,9 +64,15 @@ final class LayerTreeCommitter {
             self.size = size
             self.scale = scale
         }
+        let walksTree = reset || treeChanged
         var walk = Walk()
-        for (index, window) in windows.enumerated() {
-            visit(window.layer, parent: nil, maskOf: nil, index: index, origin: .zero, style: style, scale: scale, walk: &walk)
+        if walksTree {
+            for (index, window) in windows.enumerated() {
+                visit(window.layer, parent: nil, maskOf: nil, index: index, origin: .zero, style: style, scale: scale, walk: &walk)
+            }
+            if !overlays.commands.isEmpty { visitOverlays(overlays, index: windows.count, size: size, walk: &walk) }
+        } else {
+            walk.seen = Set(layers.keys)
         }
         let removed = reset ? [] : layers.keys.filter { !walk.seen.contains($0) }.sorted()
         for id in removed { layers[id] = nil }
@@ -81,10 +93,16 @@ final class LayerTreeCommitter {
             groups[id] = SentGroup(shape: shape, elapsed: group.elapsed, at: at, running: isRunning)
             groupUpdates.append(String(shape.dropLast()) + ",\"elapsed\":" + SceneJSON.number(group.elapsed) + "}")
         }
-        let ended = reset ? [] : groups.keys.filter { !walk.groupIDs.contains($0) }.sorted()
+        // A group leaves only by finishing or leaving with its layers, and either change walks the tree.
+        let ended = reset || !walksTree ? [] : groups.keys.filter { !walk.groupIDs.contains($0) }.sorted()
         for id in ended { groups[id] = nil }
 
-        guard reset || !walk.updates.isEmpty || !removed.isEmpty || !groupUpdates.isEmpty || !ended.isEmpty else { return nil }
+        let changed = reset || !walk.updates.isEmpty || !removed.isEmpty || !groupUpdates.isEmpty || !ended.isEmpty
+        // A capped step moves the clock less than the wall: while something runs, the viewer extrapolating from the
+        // last commit would run ahead, so a commit with no changes re-anchors it.
+        let drifted = anchor.map { abs((at - $0.at) - (wall - $0.wall) / 1000) > 0.001 } ?? false
+        guard changed || (!running.isEmpty && drifted) else { return nil }
+        anchor = (at, wall)
         var json = "{\"v\":2,\"at\":\(SceneJSON.number(at)),\"wall\":\(SceneJSON.number(wall)),\"reset\":\(reset)"
         if reset { json += ",\"size\":\(SceneJSON.size(size)),\"scale\":\(SceneJSON.number(scale))" }
         if !walk.updates.isEmpty { json += ",\"layers\":[" + walk.updates.joined(separator: ",") + "]" }
@@ -97,38 +115,29 @@ final class LayerTreeCommitter {
     /// `origin` is the absolute position of the superlayer's bounds origin, as `paint`'s context.
     private func visit(_ layer: CALayer, parent: Int?, maskOf: Int?, index: Int, origin: CGPoint, style: UIUserInterfaceStyle,
                        scale: CGFloat, walk: inout Walk) {
-        // What `paint` skips, the viewer is not sent; a layer fading out is still on screen.
-        guard !layer.isHidden, layer.opacity > 0 || !layer.animatingGroups.isEmpty else { return }
+        // What `paint` skips, the viewer is not sent; a layer fading out is still on screen. A layer with no finite
+        // place paints nowhere on the page. A mask is sent whatever its own visibility: a hidden one hides what it
+        // masks, and the viewer draws it as such.
+        guard layer.hasFiniteGeometry else { return }
+        if maskOf == nil {
+            guard !layer.isHidden, layer.opacity > 0 || !layer.animatingGroups.isEmpty else { return }
+        }
         let id = layer.sceneID
         walk.seen.insert(id)
         for group in layer.animatingGroups { walk.note(group) }
         layer.displayIfNeeded()
         let effective = layer.view?.effectiveStyle(style) ?? style
-        let bounds = layer.bounds
-        let layerOrigin = CGPoint(x: layer.position.x - bounds.width * layer.anchorPoint.x, y: layer.position.y - bounds.height * layer.anchorPoint.y)
-        let context = PaintContext(origin: origin, scale: scale).child(at: CGRect(origin: layerOrigin, size: bounds.size))
-        let rect = context.absoluteRect(CGRect(origin: .zero, size: bounds.size))
-        let scrolled = CGPoint(x: context.origin.x - bounds.minX, y: context.origin.y - bounds.minY)
-        let phase = CGPoint(x: scrolled.x - context.round(scrolled.x), y: scrolled.y - context.round(scrolled.y))
+        let (context, scrolledContext) = layer.paintContexts(in: PaintContext(origin: origin, scale: scale), position: layer.position, bounds: layer.bounds)
+        let rect = context.absoluteRect(CGRect(origin: .zero, size: layer.bounds.size))
+        let scrolled = scrolledContext.origin
+        // The part of a device pixel left over below the scrolled origin, in [0, 1/scale): content recorded there
+        // keeps non-negative coordinates, so rounding it and then shifting by whole pixels lands where the page rounds.
+        let phase = CGPoint(x: Self.subpixel(scrolled.x, scale: scale), y: Self.subpixel(scrolled.y, scale: scale))
 
         var content = DisplayList()
-        let contentContext = PaintContext(origin: phase, scale: scale)
-        if let shape = layer as? CAShapeLayer {
-            shape.paintShape(into: &content, context: contentContext)
-        } else if let gradient = layer as? CAGradientLayer {
-            gradient.paintGradient(into: &content, context: contentContext)
-        } else if let text = layer as? CATextLayer {
-            text.paintText(into: &content, context: contentContext)
-        } else if let emitter = layer as? CAEmitterLayer {
-            emitter.paintParticles(into: &content, context: contentContext)
-        }
         var contents = DisplayList()
-        #if !canImport(CoreGraphics) || os(WASI)
-        let paintedContents = layer.paintContents(into: &contents, in: CGRect(origin: .zero, size: rect.size))
-        #else
-        let paintedContents = false
-        #endif
-        if !paintedContents { layer.view?.drawContent(into: &content, context: contentContext, style: effective) }
+        layer.recordDrawing(content: &content, contents: &contents, in: PaintContext(origin: phase, scale: scale),
+                            contentsRect: CGRect(origin: .zero, size: rect.size), style: effective)
 
         let props = properties(layer, id: id, parent: parent, maskOf: maskOf, index: index, phase: phase, scale: scale)
         let encodedContent = content.commands.isEmpty ? nil : DisplayListEncoder.encode(content, font: DisplayListEncoder.cssFont)
@@ -144,14 +153,33 @@ final class LayerTreeCommitter {
         }
         layers[id] = SentLayer(props: props, content: encodedContent, contents: encodedContents)
 
-        // Same order as `paint`, so the viewer's sublayer indices stack the same way.
-        let sublayers = (layer.sublayers ?? []).sorted(by: { $0.zPosition < $1.zPosition })
-        for (position, sublayer) in sublayers.enumerated() {
+        for (position, sublayer) in layer.sublayersInPaintOrder.enumerated() {
             visit(sublayer, parent: id, maskOf: nil, index: position, origin: scrolled, style: effective, scale: scale, walk: &walk)
         }
         if let mask = layer.mask {
             visit(mask, parent: nil, maskOf: id, index: 0, origin: scrolled, style: effective, scale: scale, walk: &walk)
         }
+    }
+
+    private func visitOverlays(_ overlays: DisplayList, index: Int, size: CGSize, walk: inout Walk) {
+        typealias J = SceneJSON
+        let id = Self.overlayID
+        walk.seen.insert(id)
+        var props = "{\"id\":\(id),\"parent\":null,\"index\":\(index),\"position\":\(J.point(CGPoint(x: size.width / 2, y: size.height / 2)))"
+        props += ",\"bounds\":\(J.rect(CGRect(origin: .zero, size: size))),\"anchor\":{\"x\":0.5,\"y\":0.5},\"transform\":[1,0,0,1,0,0]"
+        props += ",\"opacity\":1,\"hidden\":false,\"masksToBounds\":false,\"cornerRadius\":0,\"corners\":15,\"cornerCurve\":\"circular\""
+        props += ",\"background\":null,\"border\":{\"width\":0,\"color\":null},\"shadow\":null,\"phase\":{\"x\":0,\"y\":0}}"
+        let encoded = DisplayListEncoder.encode(overlays, font: DisplayListEncoder.cssFont)
+        let prior = layers[id]
+        if prior?.props != props || prior?.content != encoded {
+            walk.updates.append(String(props.dropLast()) + ",\"content\":" + SceneJSON.content(encoded, list: overlays) + ",\"contents\":null}")
+        }
+        layers[id] = SentLayer(props: props, content: encoded, contents: nil)
+    }
+
+    static func subpixel(_ value: CGFloat, scale: CGFloat) -> CGFloat {
+        let pixels = value * scale
+        return (pixels - pixels.rounded(.down)) / scale
     }
 
     private func properties(_ layer: CALayer, id: Int, parent: Int?, maskOf: Int?, index: Int, phase: CGPoint, scale: CGFloat) -> String {
@@ -161,7 +189,7 @@ final class LayerTreeCommitter {
         if let maskOf { json += ",\"maskOf\":\(maskOf)" }
         json += ",\"index\":\(index),\"position\":\(J.point(layer.position)),\"bounds\":\(J.rect(layer.bounds))"
         json += ",\"anchor\":\(J.point(layer.anchorPoint)),\"transform\":[\([t.a, t.b, t.c, t.d, t.tx, t.ty].map { J.number($0) }.joined(separator: ","))]"
-        json += ",\"opacity\":\(J.number(Double(layer.opacity))),\"hidden\":false,\"masksToBounds\":\(layer.masksToBounds)"
+        json += ",\"opacity\":\(J.number(Double(layer.opacity))),\"hidden\":\(layer.isHidden),\"masksToBounds\":\(layer.masksToBounds)"
         json += ",\"cornerRadius\":\(J.number(layer.cornerRadius)),\"corners\":\(layer.maskedCorners.rawValue)"
         json += ",\"cornerCurve\":\(J.string(layer.cornerCurve == .continuous ? "continuous" : "circular"))"
         json += ",\"background\":\(J.color(layer.backgroundColor.flatMap { RGBA(cgColor: $0) }))"
@@ -201,6 +229,14 @@ final class LayerTreeCommitter {
         json += ",\"repeatCount\":\(group.repeatCount.isFinite ? J.number(group.repeatCount) : "null"),\"autoreverses\":\(group.autoreverses)"
         json += ",\"retainsFinalValue\":\(group.retainsFinalValue),\"scrubsLinearly\":\(group.scrubsLinearly)"
         return json + ",\"isReversed\":\(group.isReversed),\"running\":\(running)}"
+    }
+}
+
+private extension CALayer {
+    var hasFiniteGeometry: Bool {
+        let t = transform.affine
+        return [position.x, position.y, bounds.minX, bounds.minY, bounds.width, bounds.height, anchorPoint.x, anchorPoint.y,
+                t.a, t.b, t.c, t.d, t.tx, t.ty].allSatisfy(\.isFinite)
     }
 }
 

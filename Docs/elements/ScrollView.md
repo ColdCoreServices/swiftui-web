@@ -121,7 +121,8 @@ at device scale factor 2.
 ### Landing page frame budget (Chromium, `Playwright/landing-perf.mjs` and `landing-mobile.mjs`, 2026-09-05)
 
 `__swiftuiwebDebug.framePhases()` splits a frame into layout, display list (`render`), paint
-(encode + Canvas2D), the semantics walk and the overlay DOM writes. The landing page (94 ops,
+(encode + Canvas2D), the semantics walk, the overlay DOM writes and, while a page sends layer
+commits, the commit (`commit`). The landing page (94 ops,
 307 overlay elements at 1280 × 900; 57 ops in the iPhone 14 emulation) scrolled by wheel or
 touch, release build, mean per frame:
 

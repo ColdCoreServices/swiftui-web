@@ -44,9 +44,7 @@ extension CALayer {
         guard !isHidden, opacity > 0 else { return }
         displayIfNeeded()
         let effective = view?.effectiveStyle(style) ?? style
-        // The layer's origin in the superlayer's space, without the transform.
-        let origin = CGPoint(x: position.x - bounds.width * anchorPoint.x, y: position.y - bounds.height * anchorPoint.y)
-        var child = context.child(at: CGRect(origin: origin, size: bounds.size))
+        let (child, scrolled) = paintContexts(in: context, position: position, bounds: bounds)
         let transformed = !affine.isIdentity
         if transformed {
             list.append(.save)
@@ -65,9 +63,7 @@ extension CALayer {
         if let mask {
             // The mask's alpha (its own fill and shape) clips everything the layer paints.
             list.append(.beginMask(bounds: rect))
-            var maskContext = child
-            maskContext.origin = CGPoint(x: child.origin.x - bounds.minX, y: child.origin.y - bounds.minY)
-            mask.paint(into: &list, context: maskContext, style: effective)
+            mask.paint(into: &list, context: scrolled, style: effective)
             list.append(.beginMasked)
             groups += 1
         }
@@ -129,25 +125,12 @@ extension CALayer {
                 list.append(.clipRect(rect))
             }
         }
-        // The content is scrolled by the bounds origin.
-        child.origin = CGPoint(x: child.origin.x - bounds.minX, y: child.origin.y - bounds.minY)
-        if let shape = self as? CAShapeLayer {
-            shape.paintShape(into: &list, context: child)
-        } else if let gradient = self as? CAGradientLayer {
-            gradient.paintGradient(into: &list, context: child)
-        } else if let text = self as? CATextLayer {
-            text.paintText(into: &list, context: child)
-        } else if let emitter = self as? CAEmitterLayer {
-            emitter.paintParticles(into: &list, context: child)
-        }
-        #if !canImport(CoreGraphics) || os(WASI)
-        let paintedContents = paintContents(into: &list, in: rect)
-        #else
-        let paintedContents = false
-        #endif
-        if !paintedContents { view?.drawContent(into: &list, context: child, style: effective) }
-        for layer in (sublayers ?? []).sorted(by: { $0.zPosition < $1.zPosition }) {
-            layer.paint(into: &list, context: child, style: effective)
+        // The contents image comes after the subclass's drawing, and stands in for the view's.
+        var image = DisplayList()
+        recordDrawing(content: &list, contents: &image, in: scrolled, contentsRect: rect, style: effective)
+        list.commands += image.commands
+        for layer in sublayersInPaintOrder {
+            layer.paint(into: &list, context: scrolled, style: effective)
         }
         if masksToBounds { list.append(.restore) }
         if borderWidth > 0, let color = border, color.alpha > 0 {
@@ -165,6 +148,39 @@ extension CALayer {
         }
         for _ in 0..<groups { list.append(.endGroup) }
         if transformed { list.append(.restore) }
+    }
+
+    func paintContexts(in context: PaintContext, position: CGPoint, bounds: CGRect) -> (frame: PaintContext, scrolled: PaintContext) {
+        let origin = CGPoint(x: position.x - bounds.width * anchorPoint.x, y: position.y - bounds.height * anchorPoint.y)
+        let frame = context.child(at: CGRect(origin: origin, size: bounds.size))
+        var scrolled = frame
+        scrolled.origin = CGPoint(x: frame.origin.x - bounds.minX, y: frame.origin.y - bounds.minY)
+        return (frame, scrolled)
+    }
+
+    var sublayersInPaintOrder: [CALayer] { (sublayers ?? []).sorted(by: { $0.zPosition < $1.zPosition }) }
+
+    /// The layer's own drawing: its subclass's shape, gradient, text or particles into `content`, then its
+    /// `contents` image into `contents` at `contentsRect`, or, with no image, its view's drawing into `content`.
+    /// `paint` and the layer-tree commit both record through here, so a viewer replaying a commit draws what
+    /// the page does.
+    func recordDrawing(content: inout DisplayList, contents: inout DisplayList, in context: PaintContext,
+                       contentsRect: CGRect, style: UIUserInterfaceStyle) {
+        if let shape = self as? CAShapeLayer {
+            shape.paintShape(into: &content, context: context)
+        } else if let gradient = self as? CAGradientLayer {
+            gradient.paintGradient(into: &content, context: context)
+        } else if let text = self as? CATextLayer {
+            text.paintText(into: &content, context: context)
+        } else if let emitter = self as? CAEmitterLayer {
+            emitter.paintParticles(into: &content, context: context)
+        }
+        #if !canImport(CoreGraphics) || os(WASI)
+        let paintedContents = paintContents(into: &contents, in: contentsRect)
+        #else
+        let paintedContents = false
+        #endif
+        if !paintedContents { view?.drawContent(into: &content, context: context, style: style) }
     }
 
     /// CoreAnimation's rounded rectangle with a radius past half a side: the quarter arcs are
