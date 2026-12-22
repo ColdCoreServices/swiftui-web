@@ -141,6 +141,7 @@ import UIKit
         scene.layout(in: CGSize(width: 320, height: 400))
         _ = commit(scene, reset: true)
         UIView.animate(withDuration: 1) {
+            // Don't drop this record: without one before the nested block, a dedup that keeps first places sends the same list.
             view.alpha = 0.8
             UIView.animate(withDuration: 0.3) { view.alpha = 0.5 }
             view.alpha = 0
@@ -158,6 +159,22 @@ import UIKit
         #expect(later?["ended"] as? [Int] == [inner])
         let resent = try #require(layers(later).first { $0["id"] as? Int == view.layer.sceneID })
         #expect(resent["rankedGroups"] == nil)
+    }
+
+    @Test func aGroupStartedWhileAnotherRunsIsRankedAfterIt() throws {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) { view.alpha = 0.5 }
+        UIView.animate(withDuration: 0.5) { view.alpha = 0 }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let started = commit(scene)
+        func id(lasting duration: Double) -> Int? { groups(started).first { $0["duration"] as? Double == duration }?["id"] as? Int }
+        let first = try #require(id(lasting: 1))
+        let second = try #require(id(lasting: 0.5))
+        let sent = layers(started).first { $0["id"] as? Int == view.layer.sceneID }
+        #expect(sent?["rankedGroups"] as? [Int] == [first, second])
     }
 
     @Test func aHiddenMaskIsSentHiddenSoItHidesWhatItMasks() throws {
