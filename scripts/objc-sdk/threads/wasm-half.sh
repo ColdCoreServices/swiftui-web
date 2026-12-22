@@ -73,8 +73,9 @@ count="$(find "$T" -name libxml2.a | wc -l | tr -d ' ')"
 # copies of cCompiler's options: SwiftPM passes cCompiler's options to swiftc as -Xcc, so the clang importer builds
 # its modules with the wasm exception model, and swift-frontend never applies clang's -mllvm, so without the pair LLVM's
 # WebAssembly target aborts. With patches/llvm-project/0004 the pair also keeps the exception handlers that Swift's
-# objects get from header inline functions. Change it together with -fwasm-exceptions and -wasm-use-legacy-eh in
-# cCompiler and cxxCompiler.
+# objects get from header inline functions. Do not drop the linker's -mllvm pair either: wasm-ld compiles -flto bitcode
+# itself and gets no other exception options, so without it the handlers in that code are deleted. Change them together
+# with -fwasm-exceptions and -wasm-use-legacy-eh in cCompiler and cxxCompiler.
 cp "$here/toolset.json" "$T/toolset.json"
 cat > "$T/swift-sdk.json" <<JSON
 {

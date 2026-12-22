@@ -1,0 +1,1 @@
+int LinkTimeCatch(void);

@@ -70,6 +70,10 @@
       "--export-memory",
       "--shared-memory",
       "--max-memory=1073741824",
+      "-mllvm",
+      "-wasm-enable-eh",
+      "-mllvm",
+      "-wasm-use-legacy-eh=false",
       "-lc++",
       "-lc++abi",
       "-lunwind"
