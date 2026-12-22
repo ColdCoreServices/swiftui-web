@@ -16,6 +16,11 @@ notes="$OUT/release-notes.md"
   echo "and imports a shared memory of at most 1 GiB: for example \`wasmtime run -W exceptions=y,threads=y,shared-memory=y"
   echo "-S threads=y\`. A browser also needs cross-origin isolation (the COOP and COEP headers) before it allows the"
   echo "shared memory."
+  echo
+  echo "Swift code built with it keeps the exception handlers of the C and Objective-C header functions it inlines. Two"
+  echo "limits: with C++ interop, a Swift frame does not trap a C++ exception that reaches it, as on Windows; and"
+  echo "SourceKit-LSP stops when it builds a clang module for this SDK, because it ignores the toolset's \`-Xllvm\`"
+  echo "options."
   for host in macos-arm64 linux-x86_64; do
     tar="$OUT/$SDK_ID-$host.artifactbundle.tar.gz"
     [ -f "$tar" ] && [ -f "$tar.sha256" ] || fail "no $host bundle in $OUT"

@@ -230,3 +230,14 @@ fbb333cf with a clean tree.
   reuses the Mac's swift-source build tree, so a new patch rebuilds only what it touches.
   Coverage's `unreleased` input sweeps with such a bundle before it is released; CI and the
   other workflows move to a version once its release exists.
+- 2026-12-22, exceptions in the threads SDK (`objc-sdk-threads.yml`, `scripts/objc-sdk/threads`):
+  SwiftPM passes the toolset's C options to swiftc as `-Xcc`, so the clang importer builds its
+  modules with `-fwasm-exceptions`, and swift-frontend applies only its own `-Xllvm` options. The
+  toolset's swift options therefore carry `-Xllvm -wasm-enable-eh -Xllvm
+  -wasm-use-legacy-eh=false`; without them LLVM's WebAssembly target aborts. Patch
+  `llvm-project/0004` (upstream's order) makes the backend take the wasm model from them, so the
+  `@catch` of a header inline function that Swift compiles into its own object still catches.
+  Patch `swift/0001` keeps Swift's own C++-interop trap blocks off on wasm, as on Windows MSVC,
+  because the backend crashes on their landingpad: a C++ exception that reaches a Swift frame
+  unwinds through it. SourceKit-LSP clears `-Xllvm` options (`lib/IDETool/CompilerInvocation.cpp`),
+  so it stops when it builds a clang module for this SDK.

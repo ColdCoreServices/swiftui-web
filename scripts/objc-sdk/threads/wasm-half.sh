@@ -71,6 +71,12 @@ cp "$parts/libxml2/lib/$CLANG_TRIPLE/libxml2.a" "$lib/"
 count="$(find "$T" -name libxml2.a | wc -l | tr -d ' ')"
 [ "$count" = 1 ] || fail "expected one libxml2.a in the SDK, found $count"
 
+# toolset.json holds no comments. Do not drop swiftCompiler's -Xllvm -wasm-enable-eh and -wasm-use-legacy-eh=false as
+# copies of cCompiler's options: SwiftPM passes cCompiler's options to swiftc as -Xcc, so the clang importer builds
+# its modules with the wasm exception model, and swift-frontend never applies clang's -mllvm, so without the pair LLVM's
+# WebAssembly target aborts. With patches/llvm-project/0004 the pair also keeps the exception handlers that Swift's
+# objects get from header inline functions. Change it together with -fwasm-exceptions and -wasm-use-legacy-eh in
+# cCompiler and cxxCompiler.
 cp "$here/toolset.json" "$T/toolset.json"
 cat > "$T/swift-sdk.json" <<JSON
 {
