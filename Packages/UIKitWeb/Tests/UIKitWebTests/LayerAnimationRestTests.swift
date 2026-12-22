@@ -58,6 +58,32 @@ import UIKit
         #expect(completions == [false])
     }
 
+    @Test func aViewAddedBackAfterItsRepeatingAnimationEndedPaintsItsModel() {
+        let (scene, root) = scene()
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        root.addSubview(view)
+        UIView.animate(withDuration: 1, delay: 0, options: [.repeat], animations: { view.alpha = 0 })
+        _ = scene.advanceFrame(elapsed: 0.25)
+        view.removeFromSuperview()
+        _ = scene.advanceFrame(elapsed: 0.016)
+        root.addSubview(view)
+        #expect(view.layer.animatingGroups.isEmpty)
+        #expect(presentedOpacity(view.layer) == 0)
+    }
+
+    @Test func beginFromCurrentStateStartsFromTheGroupThatAnimatesTheProperty() {
+        let (scene, root) = scene()
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        root.addSubview(view)
+        UIView.animate(withDuration: 2) { view.alpha = 0 }
+        _ = scene.advanceFrame(elapsed: 1)
+        let halfway = presentedOpacity(view.layer)
+        UIView.animate(withDuration: 2) { view.center.x += 10 }
+        UIView.animate(withDuration: 1, delay: 0, options: .beginFromCurrentState, animations: { view.alpha = 1 })
+        #expect(halfway > 0.1 && halfway < 0.9)
+        #expect(abs(presentedOpacity(view.layer) - halfway) < 0.001)
+    }
+
     @Test func keyframesAdditiveAndGroups() {
         let (scene, root) = scene()
         let view = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))

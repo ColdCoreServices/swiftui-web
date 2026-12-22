@@ -165,7 +165,7 @@ final class UIViewAnimationGroup {
             entries[index].to = to
         } else {
             var start = from
-            if beginsFromCurrentState, let running = layer.animatingGroups.last(where: { $0 !== self }), let presented = running.presented(layer, property, model: from) { start = presented }
+            if beginsFromCurrentState { start = layer.presented(property, model: from) }
             var entry = Entry(layer: layer, property: property, from: start, to: to)
             entry.start = entryStart
             entries.append(entry)
@@ -332,6 +332,7 @@ extension UIKitScene {
         }
         animationGroups.removeAll { group in orphaned.contains { $0 === group } }
         for group in orphaned {
+            group.removeFromLayers()
             let completion = group.completion
             group.completion = nil
             completion?(false)
