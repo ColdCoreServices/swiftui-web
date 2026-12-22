@@ -119,7 +119,9 @@ final class UIViewAnimationGroup {
     private(set) var entries: [Entry] = []
     /// Scrubbing linearly (`UIViewPropertyAnimator.scrubsLinearly`): the curve is skipped.
     var scrubsLinearly = false
-    lazy var sceneID = LayerTreeCommitter.nextID()
+    /// Taken when the group is made, so ids rise in the order the page ranks groups on a layer: a viewer lets the
+    /// highest id win, whatever order a commit lists the groups in.
+    let sceneID = LayerTreeCommitter.nextID()
 
     init(duration: Double, delay: Double, curve: AnimationCurve) {
         self.duration = duration

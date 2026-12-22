@@ -94,6 +94,23 @@ import UIKit
         #expect(groups(commit(scene)).isEmpty)
     }
 
+    @Test func groupIDsRiseInTheOrderTheGroupsWereMadeWhateverTheTreeOrder() throws {
+        let (scene, root) = scene()
+        let early = square(in: root)
+        let late = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) { late.alpha = 0.5 }
+        UIView.animate(withDuration: 1) { early.alpha = 0.5 }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let sent = groups(commit(scene))
+        func id(animating view: UIView) -> Int? {
+            sent.first { (($0["entries"] as? [[String: Any]])?.first?["layer"] as? Int) == view.layer.sceneID }?["id"] as? Int
+        }
+        // The walk meets `early` first; the page ranks `late`'s group, made first, below `early`'s.
+        #expect(try #require(id(animating: late)) < #require(id(animating: early)))
+    }
+
     @Test func aResetCarriesARunningGroupsClock() throws {
         let (scene, root) = scene()
         let view = square(in: root)
