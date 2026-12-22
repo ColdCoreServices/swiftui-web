@@ -1,21 +1,23 @@
 diff --git a/toolchain/apply-stdlib-patches.py b/toolchain/apply-stdlib-patches.py
-index 1b535bf..4a1185f 100755
+index 1b535bf..4214afd 100755
 --- a/toolchain/apply-stdlib-patches.py
 +++ b/toolchain/apply-stdlib-patches.py
-@@ -226,6 +226,9 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
- """,
- """    def add_extra_cmake_options(self):
-         self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
-+        self.add_objc_interop_cmake_options()
-+
-+    def add_objc_interop_cmake_options(self):
-         # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
-         objc_runtime = os.environ.get('SWIFT_OBJC_WASM_RUNTIME')
-         if objc_runtime:
-@@ -241,6 +244,14 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+@@ -241,6 +241,26 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
              self.cmake_options.define('SWIFT_INCLUDE_TESTS:BOOL', 'FALSE')
  """,
  "SWIFT_OBJC_WASM_RUNTIME"),
++# Move the interop options into a method that the threads stdlib can call too. Keep this a separate edit with its own
++# marker: patches/swift/0002 already writes the block above into the checkout, so the edit above is skipped there.
++("""        self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
++        # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
++""",
++"""        self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
++        self.add_objc_interop_cmake_options()
++
++    def add_objc_interop_cmake_options(self):
++        # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
++""",
++"def add_objc_interop_cmake_options"),
 +# The threads stdlib (wasm32-wasip1-threads) overrides add_extra_cmake_options for its threading package, so it
 +# asks for the interop options from that override.
 +("""        self.cmake_options.define('SWIFT_ENABLE_WASI_THREADS:BOOL', 'TRUE')
@@ -27,7 +29,7 @@ index 1b535bf..4a1185f 100755
  ])
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.py", [
  ("""    def should_test(self, host_target):
-@@ -258,8 +269,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -258,8 +278,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
  # build-script's SDK stage: with interop on, corelibs Foundation takes its _runtime(_ObjC)
  # paths (ObjCBool, Selector, NSZone from Apple's ObjectiveC) and does not compile against the
  # runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
@@ -38,7 +40,7 @@ index 1b535bf..4a1185f 100755
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [
  ("""        foundation.build_with_cmake([], self.args.build_variant, [],
                                      prefer_native_toolchain=not self.args.build_runtime_with_host_compiler,
-@@ -288,16 +299,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -288,16 +308,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
          # Build swift-testing
  """,
  "no XCTest or Swift Testing in the interop SDK"),
