@@ -12,6 +12,12 @@ rm -rf "$parts" && mkdir -p "$parts/objc-headers/include"
 # Do not point SWIFT_OBJC_WASM_RUNTIME at the libobjc build: libobjc compiles with the clang this build-script run
 # makes, so it does not exist yet, and the stdlib needs only its headers.
 cp -R "$OBJC/runtime/include/." "$parts/objc-headers/include/"
+# Stage the host tools before the stdlib run: build-script's wasm stdlib takes its clang, llvm-ar and swiftc from
+# toolchain-linux-x86_64/usr and installs nothing there itself, as swift-objc-wasm's stage-toolchain.sh shows.
+run_build_script
+staged="$BUILD_ROOT/toolchain-linux-x86_64/usr"
+rm -rf "$staged"
+USR="$staged" install_linux_host_tools
 SWIFT_OBJC_WASM_RUNTIME="$parts/objc-headers" run_build_script --build-wasm-stdlib --skip-test-wasm-stdlib
 
 sysroot="$BUILD_ROOT/wasi-sysroot/$CLANG_TRIPLE/sysroot"
