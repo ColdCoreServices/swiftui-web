@@ -245,4 +245,6 @@ fbb333cf with a clean tree.
   (the SDK has no `libswiftCxx`), so the test package's `CxxCaller` is a library that no product
   links, and building it proves the compile. sourcekitd, which SourceKit-LSP runs, clears
   `-Xllvm` options (`ide::initCompilerInvocation` in swift's `lib/IDETool/CompilerInvocation.cpp`),
-  so SourceKit-LSP stops when it builds a clang module for this SDK.
+  so sourcekitd stops whenever it builds a clang module for this SDK: on Linux it runs inside
+  SourceKit-LSP, which exits with it; on macOS SourceKit-LSP shows "Restoring functionality" and
+  restarts it, and it stops again.

@@ -19,8 +19,9 @@ notes="$OUT/release-notes.md"
   echo
   echo "Swift code built with it keeps the exception handlers of the C and Objective-C header functions it inlines. Two"
   echo "limits: C++ interop compiles but does not link yet (the SDK has no libswiftCxx), and in code compiled with it a"
-  echo "Swift frame does not trap a C++ or Objective-C exception that reaches it, as on Windows; and SourceKit-LSP stops"
-  echo "when it builds a clang module for this SDK, because its sourcekitd ignores the toolset's \`-Xllvm\` options."
+  echo "Swift frame does not trap a C++ or Objective-C exception that reaches it, as on Windows; and SourceKit-LSP's"
+  echo "sourcekitd stops when it builds a clang module for this SDK (on Linux SourceKit-LSP exits with it), because"
+  echo "sourcekitd ignores the toolset's \`-Xllvm\` options."
   for host in macos-arm64 linux-x86_64; do
     tar="$OUT/$SDK_ID-$host.artifactbundle.tar.gz"
     [ -f "$tar" ] && [ -f "$tar.sha256" ] || fail "no $host bundle in $OUT"
