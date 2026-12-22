@@ -6,20 +6,38 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 export VARIANT=threads
 . "$here/../common.sh"
-[ "$(uname -m)" = arm64 ] ||
-  fail "compiler-macos.sh builds arm64 tools; run it in a native arm64 shell on an Apple silicon Mac, not under Rosetta"
+# build-script takes its architecture from python3, so an x86_64 python3 in an arm64 shell builds x86_64 trees too.
+python_arch="$(python3 -c 'import platform; print(platform.machine())')"
+[ "$(uname -m)" = arm64 ] && [ "$python_arch" = arm64 ] ||
+  fail "compiler-macos.sh builds arm64 tools; run it in a native arm64 shell with an arm64 python3 (this one is $python_arch) on an Apple silicon Mac, not under Rosetta"
 command -v ccache >/dev/null || fail "compiler-macos.sh needs ccache; install it with brew install ccache"
 # swiftly's own lookup: SWIFTLY_TOOLCHAINS_DIR when it is set, else the per-user toolchains directory.
 stock="${SWIFTLY_TOOLCHAINS_DIR:-$HOME/Library/Developer/Toolchains}/$SWIFT_TAG.xctoolchain"
 [ -x "$stock/usr/bin/swiftc" ] && [ -x "$stock/usr/bin/swift-driver" ] ||
   fail "no $SWIFT_TAG toolchain at $stock; install it with swiftly first"
 
+# Do not pass the macOS 27 SDK on: LLVM 21 does not compile against its libc++, and Swift 6.3.3 crashes on it (as in
+# ci.yml's laptop step). Keep a MACOS_SDK the caller sets, else the selected Xcode's SDK when it is older, else the
+# first macOS 26 or 15 SDK installed.
+developer_dir="$(xcode-select -p)"
+macos_sdk="${MACOS_SDK:-}"
+selected_version="$(xcrun --sdk macosx --show-sdk-version)"
+if [ -z "$macos_sdk" ] && [ "${selected_version%%.*}" -lt 27 ]; then
+  macos_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+fi
+if [ -z "$macos_sdk" ]; then
+  for sdk in /Library/Developer/CommandLineTools/SDKs/MacOSX26*.sdk /Library/Developer/CommandLineTools/SDKs/MacOSX15*.sdk \
+    /Applications/Xcode*.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26*.sdk \
+    /Applications/Xcode*.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX15*.sdk; do
+    if [ -d "$sdk" ]; then macos_sdk="$sdk"; break; fi
+  done
+fi
+[ -n "$macos_sdk" ] ||
+  fail "the selected Xcode's macOS SDK is $selected_version, which LLVM 21 and Swift $SWIFT_VERSION do not build against; install the Command Line Tools' MacOSX26 SDK or set MACOS_SDK to a macOS 26 or 15 SDK"
+echo "macOS SDK: $macos_sdk"
+
 prepare_sources
 
-# swift-objc-wasm's toolchain/common.sh defaults to the Command Line Tools' MacOSX26 SDK and to Xcode.app, which a
-# runner may not have; the runner's selected Xcode and its SDK build release/6.3.
-developer_dir="$(xcode-select -p)"
-macos_sdk="$(xcrun --sdk macosx --show-sdk-path)"
 jobs="$(sysctl -n hw.ncpu)"
 export SWIFT_SOURCE="$SRC" DEVELOPER_DIR="$developer_dir" MACOS_SDK="$macos_sdk" JOBS="$jobs"
 # Do not drop CMAKE_Swift_COMPILER for a PATH entry: on macOS build-script finds swiftc through xcrun, which returns
