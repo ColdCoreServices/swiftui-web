@@ -240,6 +240,23 @@ import UIKit
         #expect(paused["elapsed"] as? Double == 0.5)
     }
 
+    @Test func aZPositionChangeWhileAGroupRunsReordersTheSiblings() throws {
+        let (scene, root) = scene()
+        let below = square(in: root)
+        _ = square(in: root)
+        let pulse = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) { pulse.alpha = 0.2 }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene)
+        _ = scene.advanceFrame(elapsed: 0.016)
+        _ = commit(scene)
+        below.layer.zPosition = 1
+        let sent = layers(commit(scene)).first { $0["id"] as? Int == below.layer.sceneID }
+        #expect(sent?["index"] as? Int == 2)
+    }
+
     @Test func aResetForANewScaleCarriesTheFocusRing() throws {
         let (scene, root) = scene()
         let button = UIButton(type: .system, primaryAction: UIAction(title: "Go") { _ in })

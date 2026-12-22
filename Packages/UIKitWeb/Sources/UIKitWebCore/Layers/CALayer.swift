@@ -208,7 +208,7 @@ open class CALayer: CALayerBase {
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) {
         didSet { if anchorPoint != oldValue { setNeedsDisplay() } }
     }
-    open var zPosition: CGFloat = 0
+    open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { setNeedsDisplay() } } }
     /// Kept, not drawn: the painter is 2D, so a layer's back never faces the viewer.
     open var isDoubleSided = true
     /// Kept, not drawn: the transform CoreAnimation applies to the sublayers (a perspective
@@ -305,7 +305,7 @@ open class CALayer: CALayerBase {
     /// bounds). Painted as that shape in the layer's background colour under the layer, so a
     /// transparent layer's shadow path casts nothing (open).
     open var shadowPath: Path? { didSet { setNeedsDisplay() } }
-    open var contentsScale: CGFloat = 2
+    open var contentsScale: CGFloat = 2 { didSet { if contentsScale != oldValue { setNeedsDisplay() } } }
     /// Whether Core Animation caches the layer's composite as a bitmap, and the scale it caches
     /// at (SwiftUIExperiments' pixel animations rasterize at the screen's scale). The display
     /// list is redrawn as vectors either way, so neither changes what is painted.
@@ -327,13 +327,13 @@ open class CALayer: CALayerBase {
     /// configured in the same transaction shows its values at once).
     var isCommitted = false
     /// A mask layer: its alpha clips this layer's content (its own fill and shape, if any).
-    open var mask: CALayer?
+    open var mask: CALayer? { didSet { if mask !== oldValue { setNeedsDisplay() } } }
     /// A popover's shape (Containers/UIAlertController.swift): the card's rounded rect over
     /// `popoverCardHeight` with the arrow at `popoverArrow` (in the layer's bounds); the
     /// background fills it and `masksToBounds` clips to it.
     package var popoverArrow: CGRect? { didSet { setNeedsDisplay() } }
-    var popoverArrowPointsDown = true
-    var popoverCardHeight: CGFloat = 0
+    var popoverArrowPointsDown = true { didSet { if popoverArrowPointsDown != oldValue { setNeedsDisplay() } } }
+    var popoverCardHeight: CGFloat = 0 { didSet { if popoverCardHeight != oldValue { setNeedsDisplay() } } }
 
     // MARK: Tree
 
