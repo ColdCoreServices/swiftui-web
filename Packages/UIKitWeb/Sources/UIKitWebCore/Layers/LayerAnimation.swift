@@ -119,9 +119,10 @@ final class UIViewAnimationGroup {
     private(set) var entries: [Entry] = []
     /// Scrubbing linearly (`UIViewPropertyAnimator.scrubsLinearly`): the curve is skipped.
     var scrubsLinearly = false
-    /// Taken when the group is made, so ids rise in the order groups are made. Don't rank a layer's groups by it: a
-    /// nested block, a block added to a running animator or a transaction's shared group records on a layer after a
-    /// group made later, so each layer's commit carries its own ranking (`rankedGroups`, LayerTreeCommit.swift).
+    /// Taken when the group is made, so ids rise in the order groups are made. Don't rank a layer's groups by it: the
+    /// block around a nested block, a block added to a running animator or a transaction's shared group records on a
+    /// layer after a group made later, so a layer two or more groups animate carries its own ranking (`rankedGroups`,
+    /// LayerTreeCommit.swift).
     let sceneID = LayerTreeCommitter.nextID()
 
     init(duration: Double, delay: Double, curve: AnimationCurve) {

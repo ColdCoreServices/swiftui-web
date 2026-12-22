@@ -107,7 +107,7 @@ import UIKit
         func id(animating view: UIView) -> Int? {
             sent.first { (($0["entries"] as? [[String: Any]])?.first?["layer"] as? Int) == view.layer.sceneID }?["id"] as? Int
         }
-        // The walk meets `early` first; `late`'s group, made first, still takes the lower id.
+        // Don't animate `early` before `late`: then group ids taken in walk order would pass this test too.
         #expect(try #require(id(animating: late)) < #require(id(animating: early)))
     }
 
@@ -141,6 +141,7 @@ import UIKit
         scene.layout(in: CGSize(width: 320, height: 400))
         _ = commit(scene, reset: true)
         UIView.animate(withDuration: 1) {
+            view.alpha = 0.8
             UIView.animate(withDuration: 0.3) { view.alpha = 0.5 }
             view.alpha = 0
         }
