@@ -9,5 +9,9 @@ let package = Package(
         .target(name: "Opaque", swiftSettings: [.unsafeFlags(["-enable-library-evolution"])]),
         .target(name: "Guarded"),
         .executableTarget(name: "ThreadsSmoke", dependencies: ["Opaque", "Guarded"]),
+        // No product links CxxCaller: C++ interop compiles here but does not link, because the SDK has no
+        // libswiftCxx. Building it proves that swift-frontend compiles a C++ call that may throw.
+        .target(name: "CxxTwice"),
+        .target(name: "CxxCaller", dependencies: ["CxxTwice"], swiftSettings: [.interoperabilityMode(.Cxx)]),
     ]
 )

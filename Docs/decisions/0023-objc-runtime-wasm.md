@@ -241,6 +241,8 @@ fbb333cf with a clean tree.
   Swift compiles into its own object still catches. Its `scripts/objc-sdk/patches/swift/0001`
   keeps Swift's own C++-interop trap blocks off on wasm, as on Windows MSVC, because the backend
   crashes on their landingpad: under C++ interop, a C++ or Objective-C exception that reaches a
-  Swift frame unwinds through it instead of trapping. sourcekitd, which SourceKit-LSP runs, clears
+  Swift frame unwinds through it instead of trapping. C++ interop compiles but does not link yet
+  (the SDK has no `libswiftCxx`), so the test package's `CxxCaller` is a library that no product
+  links, and building it proves the compile. sourcekitd, which SourceKit-LSP runs, clears
   `-Xllvm` options (`ide::initCompilerInvocation` in swift's `lib/IDETool/CompilerInvocation.cpp`),
   so SourceKit-LSP stops when it builds a clang module for this SDK.
