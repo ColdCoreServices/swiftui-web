@@ -50,12 +50,20 @@ static int poolAndLockInHandler(id lock) {
     return seen;
 }
 
+static int droppedDeallocs = 0;
+
+@interface Dropped : NSObject
+@end
+@implementation Dropped
+- (void)dealloc { droppedDeallocs++; }
+@end
+
 static int droppedAutoreleaseInHandler(void) {
     int seen = 0;
     @try {
         fail(33);
     } @catch (Thrown *thrown) {
-        __autoreleasing NSObject *dropped = [NSObject new];
+        __autoreleasing Dropped *dropped = [Dropped new];
         (void)dropped;
         seen = thrown.code;
     }
@@ -82,7 +90,8 @@ int main(void) {
     printf("phase: an autorelease pool and a lock, in a handler\n");
     check(poolAndLockInHandler([NSObject new]) == 132, "an @autoreleasepool and @synchronized run in a @catch handler");
     printf("phase: an unused autoreleased object, in a handler\n");
-    check(droppedAutoreleaseInHandler() == 33, "an unused autoreleased object in a @catch handler is released");
+    check(droppedAutoreleaseInHandler() == 33 && droppedDeallocs == 1,
+          "an unused autoreleased object in a @catch handler is released there");
     printf("phase: a weak load right after a weak load, in a handler\n");
     Thrown *object = [Thrown new];
     object.code = 17;
