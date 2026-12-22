@@ -61,7 +61,11 @@ if ! "${build[@]}" --target CxxCaller; then
 fi
 echo "PASS CxxCaller: swift-frontend compiles a C++-interop call that may throw"
 "${build[@]}" --product ThreadsSmoke
-program="$("${build[@]}" --show-bin-path)/ThreadsSmoke.wasm"
+bin="$("${build[@]}" --show-bin-path)"
+[ "$(head -c 2 "$bin/LinkTimeGuarded.build/LinkTimeGuarded.m.o")" = BC ] ||
+  fail "LinkTimeGuarded.m.o is not LLVM bitcode, so wasm-ld does not compile its @catch (see Package.swift's -flto)"
+echo "PASS LinkTimeGuarded: its object is LLVM bitcode, so wasm-ld compiles its @catch"
+program="$bin/ThreadsSmoke.wasm"
 if ! "$OBJC_SDK_SCRIPTS/tests/wasm-run.sh" "$wasmtime" "$program"; then
   echo "FAIL ThreadsSmoke"
   exit 1
