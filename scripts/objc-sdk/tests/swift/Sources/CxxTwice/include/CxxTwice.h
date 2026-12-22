@@ -1,0 +1,1 @@
+int CxxTwice(int value);

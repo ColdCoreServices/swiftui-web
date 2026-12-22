@@ -230,3 +230,21 @@ fbb333cf with a clean tree.
   reuses the Mac's swift-source build tree, so a new patch rebuilds only what it touches.
   Coverage's `unreleased` input sweeps with such a bundle before it is released; CI and the
   other workflows move to a version once its release exists.
+- 2026-12-22, exceptions in the threads SDK (`objc-sdk-threads.yml`, `scripts/objc-sdk/threads`,
+  `scripts/objc-sdk/patches`): SwiftPM passes the toolset's C options to swiftc as `-Xcc`, so the
+  clang importer builds its modules with `-fwasm-exceptions`, and swift-frontend applies only its
+  own `-Xllvm` options. The toolset's swift options therefore carry `-Xllvm -wasm-enable-eh`,
+  without which LLVM's WebAssembly target aborts, and `-Xllvm -wasm-use-legacy-eh=false`, so the
+  handlers Swift's objects keep use the same exnref instructions as the C and C++ objects. This
+  repository's `scripts/objc-sdk/patches/llvm-project/0004` (upstream's order) makes the backend
+  take the wasm model from `-wasm-enable-eh`, so the `@catch` of a header inline function that
+  Swift compiles into its own object still catches. Its `scripts/objc-sdk/patches/swift/0001`
+  keeps Swift's own C++-interop trap blocks off on wasm, as on Windows MSVC, because the backend
+  crashes on their landingpad: under C++ interop, a C++ or Objective-C exception that reaches a
+  Swift frame unwinds through it instead of trapping. C++ interop compiles but does not link yet
+  (the SDK has no `libswiftCxx`), so the test package's `CxxCaller` is a library that no product
+  links, and building it proves the compile. sourcekitd, which SourceKit-LSP runs, clears
+  `-Xllvm` options (`ide::initCompilerInvocation` in swift's `lib/IDETool/CompilerInvocation.cpp`),
+  so sourcekitd stops whenever it builds a clang module for this SDK: on Linux it runs inside
+  SourceKit-LSP, which exits with it; on macOS SourceKit-LSP shows "Restoring functionality" and
+  restarts it, and it stops again.
