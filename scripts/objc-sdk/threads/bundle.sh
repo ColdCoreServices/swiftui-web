@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+host="${1:?usage: bundle.sh <linux-x86_64|macos-arm64>}"
+export VARIANT=threads
+if [ "$host" = linux-x86_64 ]; then
+  . "$here/../linux/common.sh"
+else
+  . "$here/../common.sh"
+fi
+case "$host" in
+  linux-x86_64 | macos-arm64) ;;
+  *) fail "the host must be linux-x86_64 or macos-arm64, not $host" ;;
+esac
+
+half="$OUT/wasm-half"
+[ -d "$half/$TRIPLE" ] || fail "$half/$TRIPLE is missing; run wasm-half.sh, or unpack its wasm-half.tar.gz in $OUT"
+BUNDLE="$OUT/$host/$SDK_ID.artifactbundle"
+TAR="$OUT/$SDK_ID-$host.artifactbundle.tar.gz"
+T="$BUNDLE/$SDK_ID/$TRIPLE"
+USR="$T/swift.xctoolchain/usr"
+rm -rf "$OUT/${host:?}" && mkdir -p "$BUNDLE/$SDK_ID"
+cp -R "$half/$TRIPLE" "$T"
+
+case "$host" in
+  linux-x86_64)
+    use_stock_toolchain
+    install_linux_host_tools
+    host_tools="linux-x86_64, built from $SWIFT_TAG with swift-objc-wasm's and this repository's patches"
+    stock_tools="stock driver and its libraries: swift.org $SWIFT_TAG for debian12"
+    ;;
+  macos-arm64)
+    : "${MACOS_TOOLS:?the Mac bundle needs MACOS_TOOLS, the usr directory of the tools that compiler-macos.sh builds}"
+    [ -x "$MACOS_TOOLS/bin/swift-frontend" ] || fail "$MACOS_TOOLS has no bin/swift-frontend; run compiler-macos.sh first"
+    # Through tar, not cp -R: swift, swiftc and the other aliases are hard links to two binaries, and cp copies each.
+    mac_parts=(bin lib/swift/host lib/swift/macosx lib/clang)
+    if [ -f "$MACOS_TOOLS/lib/libzstd.1.dylib" ]; then mac_parts+=(lib/libzstd.1.dylib); fi
+    mkdir -p "$USR/lib/swift"
+    (cd "$MACOS_TOOLS" && tar -cf - "${mac_parts[@]}") | (cd "$USR" && tar -xf -)
+    host_tools="macos-arm64, built from $SWIFT_TAG with swift-objc-wasm's and this repository's patches"
+    stock_tools="stock driver and its libraries: swift.org $SWIFT_TAG for macOS"
+    ;;
+esac
+
+cat > "$BUNDLE/info.json" <<JSON
+{
+  "artifacts": {
+    "$SDK_ID": {
+      "type": "swiftSDK",
+      "version": "0.0.1",
+      "variants": [ { "path": "$SDK_ID/$TRIPLE/swift-sdk.json" } ]
+    }
+  },
+  "schemaVersion": "1.0"
+}
+JSON
+cp "$half/LICENSE.txt" "$half/NOTICE.txt" "$half/THIRD_PARTY_NOTICES.md" "$BUNDLE/"
+{
+  echo "$SDK_ID: Swift SDK for $TRIPLE with Objective-C interop and WebAssembly exceptions"
+  echo "swift-objc-wasm $OBJC_TAG ($OBJC_COMMIT) with this repository's patches, sha256 $(our_patches_sha256)"
+  echo "built by ${GITHUB_REPOSITORY:-a local run} at ${GITHUB_SHA:-an unknown commit}"
+  echo "host tools: $host_tools"
+  if [ -n "$stock_tools" ]; then echo "$stock_tools"; fi
+} > "$BUNDLE/VERSION"
+
+rm -f "$TAR" "$TAR.sha256"
+tar -C "$OUT/$host" -czf "$TAR" "$SDK_ID.artifactbundle"
+(cd "$OUT" && sha256_of "$(basename "$TAR")" > "$TAR.sha256")
+cat "$BUNDLE/VERSION" "$TAR.sha256"

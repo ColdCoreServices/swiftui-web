@@ -1,0 +1,185 @@
+diff --git a/clang/lib/CodeGen/CGException.cpp b/clang/lib/CodeGen/CGException.cpp
+index ad138b987..3929f148a 100644
+--- a/clang/lib/CodeGen/CGException.cpp
++++ b/clang/lib/CodeGen/CGException.cpp
+@@ -135,6 +135,10 @@ static const EHPersonality &getCPersonality(const TargetInfo &Target,
+   const llvm::Triple &T = Target.getTriple();
+   if (T.isWindowsMSVCEnvironment())
+     return EHPersonality::MSVC_CxxFrameHandler3;
++  // libobjc-wasm: C cleanups under WebAssembly exceptions run in catch-all pads, which only the C++ personality
++  // selects code for; a C program built with -fexceptions links libc++abi.
++  if (L.hasWasmExceptions())
++    return EHPersonality::GNU_Wasm_CPlusPlus;
+   if (L.hasSjLjExceptions())
+     return EHPersonality::GNU_C_SJLJ;
+   if (L.hasDWARFExceptions())
+@@ -149,6 +153,10 @@ static const EHPersonality &getObjCPersonality(const TargetInfo &Target,
+   const llvm::Triple &T = Target.getTriple();
+   if (T.isWindowsMSVCEnvironment())
+     return EHPersonality::MSVC_CxxFrameHandler3;
++  // libobjc-wasm: WebAssembly selects code only for its own exception personality, and the runtime throws
++  // Objective-C objects as C++ exceptions whose type_info matches @catch clauses, so @try takes the C++ one.
++  if (L.hasWasmExceptions())
++    return EHPersonality::GNU_Wasm_CPlusPlus;
+ 
+   switch (L.ObjCRuntime.getKind()) {
+   case ObjCRuntime::FragileMacOSX:
+@@ -1493,15 +1501,33 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
+   // Leave the finally catch-all.
+   EHCatchScope &catchScope = cast<EHCatchScope>(*CGF.EHStack.begin());
+   llvm::BasicBlock *catchBB = catchScope.getHandler(0).Block;
++  // libobjc-wasm: under WebAssembly exceptions the catch-all handler runs in a catchpad, and code there must carry
++  // the pad's funclet; the handler leaves it with catchret so the @finally body runs once, as normal code.
++  llvm::BasicBlock *WasmDispatchBlock =
++      EHPersonality::get(CGF).isWasmPersonality() && catchScope.hasEHBranches()
++          ? catchScope.getCachedEHDispatchBlock()
++          : nullptr;
+ 
+   CGF.popCatchScope();
+ 
++  // popCatchScope emits the catchswitch into the dispatch block, so read the pad only now.
++  llvm::CatchPadInst *WasmCatchPad = nullptr;
++  if (WasmDispatchBlock) {
++    auto *CatchSwitch =
++        cast<llvm::CatchSwitchInst>(WasmDispatchBlock->getFirstNonPHIIt());
++    WasmCatchPad = cast<llvm::CatchPadInst>(
++        (*CatchSwitch->handler_begin())->getFirstNonPHIIt());
++  }
++
+   // If there are any references to the catch-all block, emit it.
+   if (catchBB->use_empty()) {
+     delete catchBB;
+   } else {
+     CGBuilderTy::InsertPoint savedIP = CGF.Builder.saveAndClearIP();
+     CGF.EmitBlock(catchBB);
++    llvm::Instruction *OuterFuncletPad = CGF.CurrentFuncletPad;
++    if (WasmCatchPad)
++      CGF.CurrentFuncletPad = WasmCatchPad;
+ 
+     llvm::Value *exn = nullptr;
+ 
+@@ -1520,6 +1546,13 @@ void CodeGenFunction::FinallyInfo::exit(CodeGenFunction &CGF) {
+     // Tell the cleanups in the finally block that we're do this for EH.
+     CGF.Builder.CreateFlagStore(true, ForEHVar);
+ 
++    if (WasmCatchPad) {
++      llvm::BasicBlock *LeftPad = CGF.createBasicBlock("finally.catchret");
++      CGF.Builder.CreateCatchRet(WasmCatchPad, LeftPad);
++      CGF.CurrentFuncletPad = OuterFuncletPad;
++      CGF.EmitBlock(LeftPad);
++    }
++
+     // Thread a jump through the finally cleanup.
+     CGF.EmitBranchThroughCleanup(RethrowDest);
+ 
+diff --git a/clang/lib/CodeGen/CGObjCMac.cpp b/clang/lib/CodeGen/CGObjCMac.cpp
+index faacfd43f..fe6ff001a 100644
+--- a/clang/lib/CodeGen/CGObjCMac.cpp
++++ b/clang/lib/CodeGen/CGObjCMac.cpp
+@@ -2976,9 +2976,9 @@ CGObjCCommonMac::EmitClassRefViaRuntime(CodeGenFunction &CGF,
+   ASTContext &ctx = CGF.CGM.getContext();
+   className = CGF.Builder.CreateBitCast(
+       className, CGF.ConvertType(ctx.getPointerType(ctx.CharTy.withConst())));
+-  llvm::CallInst *call = CGF.Builder.CreateCall(lookUpClassFn, className);
+-  call->setDoesNotThrow();
+-  return call;
++  // libobjc-wasm: as a runtime call, for the funclet bundle of a @catch handler
++  // around the class reference (see EmitAtSynchronizedStmt).
++  return CGF.EmitNounwindRuntimeCall(lookUpClassFn, className);
+ }
+ 
+ /*
+diff --git a/clang/lib/CodeGen/CGObjCRuntime.cpp b/clang/lib/CodeGen/CGObjCRuntime.cpp
+index 6e2f32022..66121ba07 100644
+--- a/clang/lib/CodeGen/CGObjCRuntime.cpp
++++ b/clang/lib/CodeGen/CGObjCRuntime.cpp
+@@ -23,6 +23,7 @@
+ #include "clang/CodeGen/CGFunctionInfo.h"
+ #include "clang/CodeGen/CodeGenABITypes.h"
+ #include "llvm/IR/Instruction.h"
++#include "llvm/IR/IntrinsicsWebAssembly.h"
+ #include "llvm/Support/SaveAndRestore.h"
+ 
+ using namespace clang;
+@@ -147,7 +148,9 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+   if (S.getNumCatchStmts())
+     Cont = CGF.getJumpDestInCurrentScope("eh.cont");
+ 
+-  bool useFunclets = EHPersonality::get(CGF).usesFuncletPads();
++  // libobjc-wasm: WebAssembly uses funclet pads, but merges a try's catch clauses into one catchpad.
++  bool useWasmCatchPad = EHPersonality::get(CGF).isWasmPersonality();
++  bool useFunclets = EHPersonality::get(CGF).usesFuncletPads() && !useWasmCatchPad;
+ 
+   CodeGenFunction::FinallyInfo FinallyInfo;
+   if (!useFunclets)
+@@ -213,8 +216,25 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+   CGF.EmitStmt(S.getTryBody());
+ 
+   // Leave the try.
+-  if (S.getNumCatchStmts())
++  llvm::CatchPadInst *WasmCatchPad = nullptr;
++  bool HasCatchAll = false;
++  if (S.getNumCatchStmts()) {
++    EHCatchScope &CatchScope = cast<EHCatchScope>(*CGF.EHStack.begin());
++    HasCatchAll =
++        CatchScope.getHandler(CatchScope.getNumHandlers() - 1).isCatchAll();
++    llvm::BasicBlock *DispatchBlock =
++        CatchScope.hasEHBranches() ? CatchScope.getCachedEHDispatchBlock()
++                                   : nullptr;
+     CGF.popCatchScope();
++    if (useWasmCatchPad && DispatchBlock) {
++      auto *CatchSwitch =
++          cast<llvm::CatchSwitchInst>(DispatchBlock->getFirstNonPHIIt());
++      llvm::BasicBlock *CatchStart = CatchSwitch->hasUnwindDest()
++                                         ? CatchSwitch->getSuccessor(1)
++                                         : CatchSwitch->getSuccessor(0);
++      WasmCatchPad = cast<llvm::CatchPadInst>(CatchStart->getFirstNonPHIIt());
++    }
++  }
+ 
+   // Remember where we were.
+   CGBuilderTy::InsertPoint SavedIP = CGF.Builder.saveAndClearIP();
+@@ -225,6 +245,10 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+ 
+     CodeGenFunction::LexicalScope Cleanups(CGF, Handler.Body->getSourceRange());
+     SaveAndRestore RevertAfterScope(CGF.CurrentFuncletPad);
++    if (WasmCatchPad) {
++      CGF.CurrentFuncletPad = WasmCatchPad;
++      CGF.EHStack.pushCleanup<CatchRetScope>(NormalCleanup, WasmCatchPad);
++    }
+     if (useFunclets) {
+       llvm::BasicBlock::iterator CPICandidate =
+           Handler.Block->getFirstNonPHIIt();
+@@ -272,6 +296,19 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
+     CGF.EmitBranchThroughCleanup(Cont);
+   }
+ 
++  // libobjc-wasm: an exception that no clause matches leaves the catchpad by rethrowing, as in
++  // ExitCXXTryStmt; the selector tests branch to that block on their false edges.
++  if (WasmCatchPad && !HasCatchAll) {
++    llvm::BasicBlock *RethrowBlock = WasmCatchPad->getParent();
++    while (llvm::Instruction *TI = RethrowBlock->getTerminator())
++      RethrowBlock = cast<llvm::BranchInst>(TI)->getSuccessor(1);
++    CGF.Builder.SetInsertPoint(RethrowBlock);
++    SaveAndRestore<llvm::Instruction *> RestorePad(CGF.CurrentFuncletPad,
++                                                   WasmCatchPad);
++    CGF.EmitNoreturnRuntimeCallOrInvoke(
++        CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_rethrow), {});
++  }
++
+   // Go back to the try-statement fallthrough.
+   CGF.Builder.restoreIP(SavedIP);
+ 
+@@ -338,8 +375,10 @@ void CGObjCRuntime::EmitAtSynchronizedStmt(CodeGenFunction &CGF,
+   }
+   lock = CGF.Builder.CreateBitCast(lock, CGF.VoidPtrTy);
+ 
+-  // Acquire the lock.
+-  CGF.Builder.CreateCall(syncEnterFn, lock)->setDoesNotThrow();
++  // Acquire the lock. libobjc-wasm: as a runtime call, so that inside a
++  // @catch handler it carries the handler's funclet bundle; WebAssembly's EH
++  // preparation turns a call there without that bundle into unreachable.
++  CGF.EmitNounwindRuntimeCall(syncEnterFn, lock);
+ 
+   // Register an all-paths cleanup to release the lock.
+   CGF.EHStack.pushCleanup<CallSyncExit>(NormalAndEHCleanup, syncExitFn, lock);

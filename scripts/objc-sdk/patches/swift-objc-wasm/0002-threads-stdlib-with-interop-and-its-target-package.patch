@@ -1,0 +1,91 @@
+diff --git a/toolchain/apply-stdlib-patches.py b/toolchain/apply-stdlib-patches.py
+index 1b535bf..545c117 100755
+--- a/toolchain/apply-stdlib-patches.py
++++ b/toolchain/apply-stdlib-patches.py
+@@ -191,6 +191,17 @@ if "__wasm__" not in s:
+     open(p, "w").write(s)
+     print("patched ObjCRuntimeGetImageNameFromClass.mm")
+ 
++# VoucherShims.h turns vouchers on for every build with Objective-C interop and threads, and then needs Apple's
++# <os/object.h>. The threads stdlib (wasm32-wasip1-threads) is such a build, and WebAssembly has no voucher API.
++patch("swift/include/swift/Runtime/VoucherShims.h", [
++("""#if (SWIFT_HAS_VOUCHER_HEADER || SWIFT_OBJC_INTEROP) && !SWIFT_THREADING_NONE
++""",
++"""// libobjc-wasm: no voucher API on WebAssembly, so the threads build uses the do-nothing stubs below.
++#if (SWIFT_HAS_VOUCHER_HEADER || (SWIFT_OBJC_INTEROP && !defined(__wasm__))) && !SWIFT_THREADING_NONE
++""",
++"libobjc-wasm: no voucher API on WebAssembly"),
++])
++
+ # The ObjectiveC overlay for WASI.
+ dst = os.path.join(root, "swift/stdlib/public/ObjectiveC")
+ os.makedirs(dst, exist_ok=True)
+@@ -241,6 +252,26 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+             self.cmake_options.define('SWIFT_INCLUDE_TESTS:BOOL', 'FALSE')
+ """,
+ "SWIFT_OBJC_WASM_RUNTIME"),
++# Move the interop options into a method that the threads stdlib can call too. Keep this a separate edit with its own
++# marker: patches/swift/0002 already writes the block above into the checkout, so the edit above is skipped there.
++("""        self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
++        # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
++""",
++"""        self.cmake_options.define('SWIFT_THREADING_PACKAGE:STRING', 'none')
++        self.add_objc_interop_cmake_options()
++
++    def add_objc_interop_cmake_options(self):
++        # libobjc-wasm: Objective-C interop, when the runtime's install dir is given.
++""",
++"def add_objc_interop_cmake_options"),
++# The threads stdlib (wasm32-wasip1-threads) overrides add_extra_cmake_options for its threading package, so it
++# asks for the interop options from that override.
++("""        self.cmake_options.define('SWIFT_ENABLE_WASI_THREADS:BOOL', 'TRUE')
++""",
++"""        self.cmake_options.define('SWIFT_ENABLE_WASI_THREADS:BOOL', 'TRUE')
++        self.add_objc_interop_cmake_options()
++""",
++"'TRUE')\n        self.add_objc_interop_cmake_options()"),
+ ])
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.py", [
+ ("""    def should_test(self, host_target):
+@@ -257,9 +288,9 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [("        swift_flags = ['-sdk', wasi_sysroot, '-resource-dir',\n                       swift_resource_dir] + extra_swift_flags\n        c_flags = ['-resource-dir', clang_resource_dir]\n        cxx_flags = c_flags + ['-fno-exceptions']\n", "        swift_flags = ['-sdk', wasi_sysroot, '-resource-dir',\n                       swift_resource_dir] + extra_swift_flags\n        c_flags = ['-resource-dir', clang_resource_dir]\n        cxx_flags = c_flags + ['-fno-exceptions']\n        # libobjc-wasm: everything built against the interop stdlib must also\n        # compile with Objective-C interop on.\n        objc_runtime = os.environ.get('SWIFT_OBJC_WASM_RUNTIME')\n        if objc_runtime:\n            objc_include = os.path.join(objc_runtime, 'include')\n            swift_flags += ['-Xfrontend', '-enable-objc-interop',\n                            '-Xfrontend', '-disable-objc-attr-requires-foundation-module',\n                            '-I', objc_include, '-Xcc', '-I' + objc_include]\n            c_flags += ['-fobjc-runtime=ios-7.0', '-I' + objc_include]\n            cxx_flags += ['-fobjc-runtime=ios-7.0', '-I' + objc_include]\n", "SWIFT_OBJC_WASM_RUNTIME")])
+ # build-script's SDK stage: with interop on, corelibs Foundation takes its _runtime(_ObjC)
+ # paths (ObjCBool, Selector, NSZone from Apple's ObjectiveC) and does not compile against the
+-# runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
+-# (sdk/assemble-artifactbundle.sh), so build just those, for wasip1 only, and skip
+-# XCTest, Swift Testing and the swift-sdk-generator run.
++# runtime's Foundation-lite. The interop SDKs ship only swift-foundation's modules (wasip1:
++# sdk/assemble-artifactbundle.sh; wasip1-threads: swiftui-web's scripts/objc-sdk/threads), so build
++# just those, for wasip1 and wasip1-threads, and skip XCTest, Swift Testing and the swift-sdk-generator run.
+ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [
+ ("""        foundation.build_with_cmake([], self.args.build_variant, [],
+                                     prefer_native_toolchain=not self.args.build_runtime_with_host_compiler,
+@@ -288,16 +319,20 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+         # Build swift-testing
+ """,
+ "no XCTest or Swift Testing in the interop SDK"),
+-("""            if build_sdk:
+-                target_packages.append((swift_host_triple, wasi_sysroot, package_path))
++("""        swiftc_path = os.path.abspath(self.toolchain.swiftc)
++        toolchain_path = os.path.dirname(os.path.dirname(swiftc_path))
++        swift_run = os.path.join(toolchain_path, 'bin', 'swift-run')
+ """,
+-"""            if build_sdk:
+-                target_packages.append((swift_host_triple, wasi_sysroot, package_path))
+-            if os.environ.get('SWIFT_OBJC_WASM_RUNTIME'):
+-                # libobjc-wasm: wasip1 only; sdk/assemble-artifactbundle.sh builds the bundle.
+-                return
++"""        if os.environ.get('SWIFT_OBJC_WASM_RUNTIME'):
++            # libobjc-wasm: both target packages are built; the bundles are assembled outside
++            # build-script (wasip1: sdk/assemble-artifactbundle.sh; wasip1-threads: swiftui-web's
++            # scripts/objc-sdk/threads), so the sdk-generator does not run.
++            return
++        swiftc_path = os.path.abspath(self.toolchain.swiftc)
++        toolchain_path = os.path.dirname(os.path.dirname(swiftc_path))
++        swift_run = os.path.join(toolchain_path, 'bin', 'swift-run')
+ """,
+-"wasip1 only; sdk/assemble-artifactbundle.sh builds the bundle"),
++"the bundles are assembled outside\n            # build-script"),
+ ])
+ # ---- wasm32 weak-reference marker and spare bits (runtime ABI constants) ----
+ patch("swift/stdlib/public/SwiftShims/swift/shims/System.h", [

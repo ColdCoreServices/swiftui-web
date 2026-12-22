@@ -1,0 +1,16 @@
+diff --git a/llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp b/llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp
+index 3beda6bc5..c4df58a60 100644
+--- a/llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp
++++ b/llvm/lib/Transforms/InstCombine/InstCombineAndOrXor.cpp
+@@ -4597,7 +4597,10 @@ static Instruction *canonicalizeAbs(BinaryOperator &Xor,
+ static bool canFreelyInvert(InstCombiner &IC, Value *Op,
+                             Instruction *IgnoredUser) {
+   auto *I = dyn_cast<Instruction>(Op);
+-  return I && IC.isFreeToInvert(I, /*WillInvertAllUses=*/true) &&
++  // libobjc-wasm: freelyInvert puts the `not` right after I, and a PHI in an EH pad block such as a catchswitch's
++  // has no place after it, so without this check clang crashes on exception code that keeps a local across a rethrow.
++  return I && I->getInsertionPointAfterDef() &&
++         IC.isFreeToInvert(I, /*WillInvertAllUses=*/true) &&
+          IC.canFreelyInvertAllUsersOf(I, IgnoredUser);
+ }
+ 
