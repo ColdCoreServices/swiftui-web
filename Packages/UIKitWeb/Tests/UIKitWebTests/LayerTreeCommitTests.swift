@@ -224,6 +224,38 @@ import UIKit
         }
     }
 
+    @Test func anAnimatorPausedWithNoOtherChangeIsSentAgainStopped() throws {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        let animator = UIViewPropertyAnimator(duration: 2, curve: .linear) { view.alpha = 0 }
+        animator.startAnimation()
+        #expect(groups(commit(scene)).first?["running"] as? Bool == true)
+        _ = scene.advanceFrame(elapsed: 0.5)
+        _ = commit(scene)
+        animator.pauseAnimation()
+        let paused = try #require(groups(commit(scene)).first)
+        #expect(paused["running"] as? Bool == false)
+        #expect(paused["elapsed"] as? Double == 0.5)
+    }
+
+    @Test func aResetForANewScaleCarriesTheFocusRing() throws {
+        let (scene, root) = scene()
+        let button = UIButton(type: .system, primaryAction: UIAction(title: "Go") { _ in })
+        button.frame = CGRect(x: 20, y: 20, width: 100, height: 32)
+        root.addSubview(button)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        #expect(scene.keyDown(KeyEvent(key: .tab, characters: "", modifiers: [])))
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene)
+        let json = try #require(scene.layerCommit(scale: 3, wall: 0, reset: false))
+        let rescaled = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        #expect(rescaled?["reset"] as? Bool == true)
+        #expect(layers(rescaled).contains { $0["id"] as? Int == LayerTreeCommitter.overlayID })
+    }
+
     @Test func aScrubbedAnimatorIsSentAgainStopped() throws {
         let (scene, root) = scene()
         let view = square(in: root)

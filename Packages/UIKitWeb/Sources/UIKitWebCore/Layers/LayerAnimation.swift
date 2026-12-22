@@ -336,8 +336,6 @@ extension UIKitScene {
         }
         let finished = animationGroups.filter { !$0.advance(by: elapsed) }
         animationGroups.removeAll { group in finished.contains { $0 === group } }
-        // A group leaving changes which groups the layers carry, which only a tree walk sees.
-        if !orphaned.isEmpty || !finished.isEmpty { layerTreeChanged = true }
         // The canvas host paints only when asked, so a step that moved presented values must ask (or
         // the screen keeps a stale frame), while one whose groups all wait in their delay must not
         // (an unchanged screen would repaint every frame).

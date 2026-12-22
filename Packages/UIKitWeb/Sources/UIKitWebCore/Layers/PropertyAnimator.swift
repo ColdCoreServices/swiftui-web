@@ -146,6 +146,8 @@ open class UIViewPropertyAnimator {
         isRunning = false
         state = .active
         UIKitScene.shared.animationGroups.removeAll { $0 === group }
+        // Nothing else asks for a frame, and the frame's layer-tree commit is what tells a viewer to stop the group.
+        UIKitScene.shared.setNeedsRepaint()
     }
 
     /// Stopping ends the run: `withoutFinishing` leaves the views where the animation had them

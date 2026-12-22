@@ -53,8 +53,8 @@ final class LayerTreeCommitter {
     }
 
     /// `treeChanged` is false when only the animation clock moved since the last commit: the model, and so every
-    /// layer the viewer holds, is as sent, and only the groups are looked at.
-    func commit(windows: [UIWindow], overlays: DisplayList, running: [UIViewAnimationGroup], size: CGSize, scale: CGFloat,
+    /// layer the viewer holds, is as sent, and only the groups are looked at. `overlays` is painted only for a walk.
+    func commit(windows: [UIWindow], overlays: () -> DisplayList, running: [UIViewAnimationGroup], size: CGSize, scale: CGFloat,
                 style: UIUserInterfaceStyle, at: Double, wall: Double, reset requested: Bool, treeChanged: Bool) -> String? {
         // The viewer sizes its canvas only from a reset.
         let reset = requested || size != self.size || scale != self.scale
@@ -64,13 +64,18 @@ final class LayerTreeCommitter {
             self.size = size
             self.scale = scale
         }
-        let walksTree = reset || treeChanged
+        let runningIDs = Set(running.map(\.sceneID))
+        // A group sent as running that left the running set finished, was dropped or paused, with no model change to
+        // say so: only a walk meets it on its layers, paused, or misses it, ended.
+        let stopped = groups.contains { $0.value.running && !runningIDs.contains($0.key) }
+        let walksTree = reset || treeChanged || stopped
         var walk = Walk()
         if walksTree {
             for (index, window) in windows.enumerated() {
                 visit(window.layer, parent: nil, maskOf: nil, index: index, origin: .zero, style: style, scale: scale, walk: &walk)
             }
-            if !overlays.commands.isEmpty { visitOverlays(overlays, index: windows.count, size: size, walk: &walk) }
+            let painted = overlays()
+            if !painted.commands.isEmpty { visitOverlays(painted, index: windows.count, size: size, walk: &walk) }
         } else {
             walk.seen = Set(layers.keys)
         }
@@ -78,7 +83,6 @@ final class LayerTreeCommitter {
         for id in removed { layers[id] = nil }
 
         for group in running { walk.note(group) }
-        let runningIDs = Set(running.map(\.sceneID))
         var groupUpdates: [String] = []
         for group in walk.groupOrder {
             let id = group.sceneID
@@ -93,7 +97,7 @@ final class LayerTreeCommitter {
             groups[id] = SentGroup(shape: shape, elapsed: group.elapsed, at: at, running: isRunning)
             groupUpdates.append(String(shape.dropLast()) + ",\"elapsed\":" + SceneJSON.number(group.elapsed) + "}")
         }
-        // A group leaves only by finishing or leaving with its layers, and either change walks the tree.
+        // A walk meets every group still on a layer, so a sent group it missed has ended.
         let ended = reset || !walksTree ? [] : groups.keys.filter { !walk.groupIDs.contains($0) }.sorted()
         for id in ended { groups[id] = nil }
 

@@ -359,8 +359,8 @@ public final class UIKitScene: HostedScene {
     var probes: [String: CGRect] = [:]
 
     /// Whether anything but the animation clock asked for a frame since the last layer-tree commit (the commit
-    /// walks the tree only then). Every model change asks through `setNeedsFrame`; the clock asks through
-    /// `setNeedsRepaint`, and a group that finishes or is dropped sets this itself.
+    /// walks the tree then, and when a group it sent as running stops). Every model change asks through
+    /// `setNeedsFrame`; the clock asks through `setNeedsRepaint`.
     var layerTreeChanged = true
 
     /// Asks the host for a frame (and every host of a tree hosted elsewhere).
@@ -482,8 +482,11 @@ public final class UIKitScene: HostedScene {
 
     public func layerCommit(scale: CGFloat, wall: Double, reset: Bool) -> String? {
         let style = UIScreen.main.traitCollection.userInterfaceStyle
-        var overlays = DisplayList()
-        if reset || layerTreeChanged { paintOverlays(into: &overlays, context: PaintContext(origin: .zero, scale: scale), style: style) }
+        let overlays = { [self] () -> DisplayList in
+            var list = DisplayList()
+            paintOverlays(into: &list, context: PaintContext(origin: .zero, scale: scale), style: style)
+            return list
+        }
         let commit = layerCommitter.commit(windows: compositedWindows, overlays: overlays, running: animationGroups, size: UIScreen.main.bounds.size,
                                            scale: scale, style: style, at: animationTime, wall: wall, reset: reset, treeChanged: layerTreeChanged)
         layerTreeChanged = false
