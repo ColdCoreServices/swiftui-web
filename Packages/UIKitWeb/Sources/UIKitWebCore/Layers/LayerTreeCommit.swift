@@ -210,6 +210,9 @@ final class LayerTreeCommitter {
             json += ",\"popover\":{\"arrow\":\(J.rect(arrow)),\"pointsDown\":\(layer.popoverArrowPointsDown),\"cardHeight\":\(J.number(layer.popoverCardHeight))}"
         }
         if let view = layer.view, view.drawingRecorded(scale: scale).usesBlending { json += ",\"isolated\":true" }
+        let ranked = layer.rankedGroupIDs
+        // Don't send one group's ranking: every order of one group draws the same, and sending it sends each animated layer again when its group ends.
+        if ranked.count > 1 { json += ",\"rankedGroups\":[" + ranked.map(String.init).joined(separator: ",") + "]" }
         return json + ",\"phase\":\(J.point(phase))}"
     }
 
@@ -237,6 +240,12 @@ final class LayerTreeCommitter {
 }
 
 private extension CALayer {
+    // Keep each id at its last place, not its first: `presented` walks `animatingGroups` from its end, so a group that records again outranks the groups after its first record.
+    var rankedGroupIDs: [Int] {
+        var seen = Set<Int>()
+        return Array(animatingGroups.reversed().filter { seen.insert($0.sceneID).inserted }.map(\.sceneID).reversed())
+    }
+
     var hasFiniteGeometry: Bool {
         let t = transform.affine
         return [position.x, position.y, bounds.minX, bounds.minY, bounds.width, bounds.height, anchorPoint.x, anchorPoint.y,

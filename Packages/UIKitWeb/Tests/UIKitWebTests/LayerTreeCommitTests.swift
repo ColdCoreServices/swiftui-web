@@ -107,7 +107,7 @@ import UIKit
         func id(animating view: UIView) -> Int? {
             sent.first { (($0["entries"] as? [[String: Any]])?.first?["layer"] as? Int) == view.layer.sceneID }?["id"] as? Int
         }
-        // The walk meets `early` first; the page ranks `late`'s group, made first, below `early`'s.
+        // The walk meets `early` first; `late`'s group, made first, still takes the lower id.
         #expect(try #require(id(animating: late)) < #require(id(animating: early)))
     }
 
@@ -122,7 +122,7 @@ import UIKit
         #expect(group["elapsed"] as? Double == 0.25)
     }
 
-    @Test func aFinishedGroupEnds() throws {
+    @Test func aFinishedGroupEndsWithoutSendingItsLayerAgain() throws {
         let (scene, root) = scene()
         let view = square(in: root)
         scene.layout(in: CGSize(width: 320, height: 400))
@@ -130,7 +130,33 @@ import UIKit
         UIView.animate(withDuration: 0.2) { view.alpha = 0.5 }
         let id = try #require(groups(commit(scene)).first?["id"] as? Int)
         _ = scene.advanceFrame(elapsed: 0.3)
-        #expect(commit(scene)?["ended"] as? [Int] == [id])
+        let ended = commit(scene)
+        #expect(ended?["ended"] as? [Int] == [id])
+        #expect(layers(ended).isEmpty)
+    }
+
+    @Test func aNestedBlocksOuterGroupIsRankedAfterTheInnerOneUntilTheInnerOneEnds() throws {
+        let (scene, root) = scene()
+        let view = square(in: root)
+        scene.layout(in: CGSize(width: 320, height: 400))
+        _ = commit(scene, reset: true)
+        UIView.animate(withDuration: 1) {
+            UIView.animate(withDuration: 0.3) { view.alpha = 0.5 }
+            view.alpha = 0
+        }
+        scene.layout(in: CGSize(width: 320, height: 400))
+        let started = commit(scene)
+        func id(lasting duration: Double) -> Int? { groups(started).first { $0["duration"] as? Double == duration }?["id"] as? Int }
+        let outer = try #require(id(lasting: 1))
+        let inner = try #require(id(lasting: 0.3))
+        #expect(outer < inner)
+        let sent = layers(started).first { $0["id"] as? Int == view.layer.sceneID }
+        #expect(sent?["rankedGroups"] as? [Int] == [inner, outer])
+        _ = scene.advanceFrame(elapsed: 0.35)
+        let later = commit(scene)
+        #expect(later?["ended"] as? [Int] == [inner])
+        let resent = try #require(layers(later).first { $0["id"] as? Int == view.layer.sceneID })
+        #expect(resent["rankedGroups"] == nil)
     }
 
     @Test func aHiddenMaskIsSentHiddenSoItHidesWhatItMasks() throws {
