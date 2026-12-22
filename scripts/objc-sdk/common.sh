@@ -78,6 +78,40 @@ check_macos_minimum() {
     fail "$1 needs macOS ${minos:-of an unknown version}, not $MACOS_DEPLOYMENT_TARGET like swift-objc-wasm's Mac tools"
 }
 
+# Fails unless every Mach-O file under $1/bin and $1/lib (lib/clang holds only headers and wasm libraries) loads its
+# libraries through @rpath, @loader_path, @executable_path, /usr/lib or /System, searches no other rpath, and every
+# symlink there stays inside $1. Run it on the build runner and in check.sh: the check runner has the same Xcode,
+# Homebrew and toolchain paths, so a tool that loads from one of them passes there and fails on a user's Mac.
+check_macos_tools_stand_alone() {
+  local root bad=0 link target file dep rpath
+  root="$(cd "$1" && pwd -P)"
+  while IFS= read -r -d '' link; do
+    target="$(readlink -f "$link")"
+    if [[ "$target" != "$root"/* ]]; then
+      echo "check: $link points at $target, outside $root" >&2
+      bad=1
+    fi
+  done < <(find "$root/bin" "$root/lib" -path "$root/lib/clang" -prune -o -type l -print0)
+  while IFS= read -r -d '' file; do
+    file -b "$file" | grep -q '^Mach-O' || continue
+    while read -r dep; do
+      case "$dep" in
+        @rpath/* | @loader_path/* | @executable_path/* | /usr/lib/* | /System/*) ;;
+        *) echo "check: $file loads $dep, from outside the tools and macOS" >&2; bad=1 ;;
+      esac
+    # Only lines that start with a tab name libraries: a universal file has one header line per architecture.
+    done < <(otool -L "$file" | awk '/^\t/ { print $1 }')
+    while read -r rpath; do
+      case "$rpath" in
+        @loader_path* | @executable_path* | /usr/lib/*) ;;
+        *) echo "check: $file searches $rpath, a directory of the build machine" >&2; bad=1 ;;
+      esac
+    done < <(otool -l "$file" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }')
+  done < <(find "$root/bin" "$root/lib" -path "$root/lib/clang" -prune -o -type f -print0)
+  [ "$bad" = 0 ] || fail "the Mac tools load files from outside the bundle and macOS; see the lines above"
+  echo "PASS every Mac tool loads only the bundle and macOS"
+}
+
 # Prints the directory of swift-objc-wasm's $OBJC_TAG bundle, downloaded, checked against OBJC_SHA256 and extracted
 # into a directory named by that checksum, so a pin change never reuses another release's extraction. Callers run it
 # as $(upstream_bundle), where set -e is off, so keep every step's `|| fail`.
