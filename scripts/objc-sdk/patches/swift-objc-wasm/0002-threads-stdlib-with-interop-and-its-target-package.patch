@@ -1,8 +1,26 @@
 diff --git a/toolchain/apply-stdlib-patches.py b/toolchain/apply-stdlib-patches.py
-index 1b535bf..4214afd 100755
+index 1b535bf..91e5764 100755
 --- a/toolchain/apply-stdlib-patches.py
 +++ b/toolchain/apply-stdlib-patches.py
-@@ -241,6 +241,26 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
+@@ -191,6 +191,17 @@ if "__wasm__" not in s:
+     open(p, "w").write(s)
+     print("patched ObjCRuntimeGetImageNameFromClass.mm")
+ 
++# VoucherShims.h turns vouchers on for every build with Objective-C interop and threads, and then needs Apple's
++# <os/object.h>. The threads stdlib (wasm32-wasip1-threads) is such a build, and WebAssembly has no voucher API.
++patch("swift/include/swift/Runtime/VoucherShims.h", [
++("""#if (SWIFT_HAS_VOUCHER_HEADER || SWIFT_OBJC_INTEROP) && !SWIFT_THREADING_NONE
++""",
++"""// libobjc-wasm: no voucher API on WebAssembly, so the threads build uses the do-nothing stubs below.
++#if (SWIFT_HAS_VOUCHER_HEADER || (SWIFT_OBJC_INTEROP && !defined(__wasm__))) && !SWIFT_THREADING_NONE
++""",
++"libobjc-wasm: no voucher API on WebAssembly"),
++])
++
+ # The ObjectiveC overlay for WASI.
+ dst = os.path.join(root, "swift/stdlib/public/ObjectiveC")
+ os.makedirs(dst, exist_ok=True)
+@@ -241,6 +252,26 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.p
              self.cmake_options.define('SWIFT_INCLUDE_TESTS:BOOL', 'FALSE')
  """,
  "SWIFT_OBJC_WASM_RUNTIME"),
@@ -29,7 +47,7 @@ index 1b535bf..4214afd 100755
  ])
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmstdlib.py", [
  ("""    def should_test(self, host_target):
-@@ -258,8 +278,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -258,8 +289,8 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
  # build-script's SDK stage: with interop on, corelibs Foundation takes its _runtime(_ObjC)
  # paths (ObjCBool, Selector, NSZone from Apple's ObjectiveC) and does not compile against the
  # runtime's Foundation-lite. The interop SDK ships only swift-foundation's modules
@@ -40,7 +58,7 @@ index 1b535bf..4214afd 100755
  patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk.py", [
  ("""        foundation.build_with_cmake([], self.args.build_variant, [],
                                      prefer_native_toolchain=not self.args.build_runtime_with_host_compiler,
-@@ -288,16 +308,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
+@@ -288,16 +319,19 @@ patch("swift/utils/swift_build_support/swift_build_support/products/wasmswiftsdk
          # Build swift-testing
  """,
  "no XCTest or Swift Testing in the interop SDK"),
