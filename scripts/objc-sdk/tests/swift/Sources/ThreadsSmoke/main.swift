@@ -6,8 +6,11 @@
 // 3. first use Derived, a subclass of a generic NSObject subclass, and send it an @objc method, which races +initialize
 //    and the method caches (Swift's metadata cache realizes Derived once, on one thread);
 // 4. each add 1 to one counter 1000000 times under objc_sync_enter.
-// The results are exact only if the threads stdlib, libobjc's locks and the shared memory work together. Each phase
-// prints its name first, so a hang names the phase that stalled.
+// The results are exact only if the threads stdlib, libobjc's locks and the shared memory work together. Then the main
+// thread calls Guarded.h's static inline @try function, which Swift compiles into its own object, with a function that
+// throws; it returns 1 only if swift-frontend keeps that handler. Each phase prints its name first, so a hang or a trap
+// names the phase that stopped.
+import Guarded
 import ObjectiveC
 import Opaque
 import WASILibc
@@ -104,8 +107,12 @@ for thread in threads {
     pthread_join(thread!, nil)
 }
 
+print("phase: a header's @catch in Swift's object")
+let caught = GuardedCatch(GuardedThrow)
+
 let sendsMatch = (0..<threadCount).allSatisfy { sums[$0] == sends }
 let namesMatch = names[0].hasPrefix("_Tt") && names[0] == names[1]
 print("Updated realized on both threads; Base<Int> named \(names[0]) and \(names[1]); " +
-      "Derived.one() summed to \((0..<threadCount).map { sums[$0] }) of \(sends) each; counted \(counter.pointee)")
-exit(sendsMatch && namesMatch && counter.pointee == threadCount * increments ? 0 : 1)
+      "Derived.one() summed to \((0..<threadCount).map { sums[$0] }) of \(sends) each; counted \(counter.pointee); " +
+      "the header's @catch returned \(caught)")
+exit(sendsMatch && namesMatch && counter.pointee == threadCount * increments && caught == 1 ? 0 : 1)

@@ -1,0 +1,16 @@
+diff --git a/lib/IRGen/GenCall.cpp b/lib/IRGen/GenCall.cpp
+index 02154cd8..503d39fd 100644
+--- a/lib/IRGen/GenCall.cpp
++++ b/lib/IRGen/GenCall.cpp
+@@ -5653,6 +5653,11 @@ bool IRGenModule::isForeignExceptionHandlingEnabled() const {
+   // FIXME: Support exceptions on windows MSVC.
+   if (Triple.isWindowsMSVCEnvironment())
+     return false;
++  // WebAssembly exceptions are scoped: under -wasm-enable-eh the backend
++  // crashes on the catch-all landingpad of createExceptionUnwindBlock, so
++  // Swift frames do not trap C++ exceptions there, as on Windows MSVC.
++  if (Triple.isWasm())
++    return false;
+   const auto &clangLangOpts =
+       Context.getClangModuleLoader()->getClangASTContext().getLangOpts();
+   return Context.LangOpts.EnableCXXInterop && clangLangOpts.Exceptions &&
