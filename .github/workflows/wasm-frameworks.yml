@@ -35,7 +35,7 @@ jobs:
       SWIFTLY_BIN_DIR: /opt/swiftly/bin
       SWIFTLY_TOOLCHAINS_DIR: /opt/swiftly/toolchains
       # Keep these equal to simflow's *_LINUX_X86_64 lines: its build-wasm.sh refuses another SDK's bundle.
-      SDK_URL: https://github.com/ColdCoreServices/swiftui-web/releases/download/objc-sdk-linux-0.1.8-1/swift-6.3.3-RELEASE_wasm-objc.artifactbundle.tar.gz
+      SDK_URL: https://github.com/unboundable/swiftui-web/releases/download/objc-sdk-linux-0.1.8-1/swift-6.3.3-RELEASE_wasm-objc.artifactbundle.tar.gz
       SDK_SHA256: d8ce69e5b645b79b0badaae9e269d3b4415e4864494889c86f0cc9aa17b16f31
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
